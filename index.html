@@ -2,14 +2,17 @@
 <!--
   Night Map — Home, hosted as a web page for testing (not a file download).
   Dark map-first Home at 1920x960, phone-only data, Home screen only.
-  Map: Leaflet (vendored in assets/, no CDN script) + Esri World Dark
-  Gray raster tiles — raster tiles are plain images, so the map needs no
+  Map: Leaflet (vendored in assets/, no CDN script) + key-free Esri
+  raster tiles in three modes — Road (World Dark Gray base + reference
+  labels), Satellite (World Imagery), Both (imagery + road/label
+  overlays). Raster tiles are plain images, so the map needs no
   WebGL and no web workers, both of which the hosted-page webview blocked
-  for the old MapLibre build ("Map could not load" on the phone). Esri's
-  dark-gray basemap needs no API key; the previous CARTO dark tiles now
-  come back watermarked "API KEY REQUIRED", so they were replaced (base
-  streets layer + its transparent reference layer for labels). Nominatim search,
-  OSRM routing, live Open-Meteo weather. The phone is FAKE: assets/mock-bridge.js implements
+  for the old MapLibre build ("Map could not load" on the phone). The
+  previous CARTO dark tiles now come back watermarked "API KEY
+  REQUIRED", so they were replaced. Nominatim search,
+  OSRM routing, live Open-Meteo weather. The dashboard contain-fits the
+  viewport exactly (never scrolls); the map layer is sized to the
+  stage's box so map and chrome share one layout. The phone is FAKE: assets/mock-bridge.js implements
   the window.AndroidBridge contract with simulated battery/GPS/media data,
   labelled MOCK BRIDGE on screen. Nothing here talks to a car; merging
   into AionLink happens only after this Home is approved.
@@ -41,60 +44,50 @@
 :root[data-accent="violet"]{ --grn:#a78bfa; --grn-bright:#c0aaff; --grn-deep:#4c2f8a; --grn-deep-2:#382267; --mint:#e2d9ff; --on-accent:#1c1038; }
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 [hidden]{ display:none !important; }
-html,body{ margin:0; padding:0; }
+html,body{ margin:0; padding:0; height:100%; overflow:hidden; }
 body{ font-family:var(--font); background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
-  display:flex; align-items:center; min-height:100dvh; }
-.stage-wrap{ flex:1 1 auto; }
+  display:flex; align-items:center; justify-content:center; height:100dvh; }
 button{ font-family:inherit; cursor:pointer; border:none; background:none; color:inherit; }
 button:active{ transform:scale(.96); }
 button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px; border-radius:8px; }
 
 /* Stage: fixed 1920x960, scaled by JS fit() */
-.stage-wrap{ position:relative; width:100%; overflow:hidden; background:transparent; z-index:1; }
+.stage-wrap{ position:relative; overflow:hidden; background:transparent; z-index:1; flex:none; }
 .stage{ position:absolute; top:0; left:0; width:1920px; height:960px; transform-origin:top left; }
 .dash{ position:absolute; inset:0; overflow:hidden; background:transparent; color:var(--txt); }
 
 /* The scaled stage must not swallow pointer events meant for the map:
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
-.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, .test-panel{ pointer-events:auto; }
+.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, .test-panel, .map-controls{ pointer-events:auto; }
 .top-right, .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
-/* Map layer — FIXED to the real viewport, OUTSIDE the CSS-transform-scaled
-   stage. Map libraries compute pointer coordinates in untransformed layout
-   pixels, so a map inside the scaled stage pans/zooms with the wrong
-   maths (at phone scale a full swipe moved the map ~1/5 of the swipe).
-   In a viewport-sized, untransformed layer the drag maths is exact. */
+/* Map layer — OUTSIDE the CSS-transform-scaled stage, but sized by fit()
+   to the stage's exact rendered box, so the map and the dashboard chrome
+   share one layout. Map libraries compute pointer coordinates in
+   untransformed layout pixels, so a map inside the scaled stage
+   pans/zooms with the wrong maths (at phone scale a full swipe moved
+   the map ~1/5 of the swipe); in this untransformed layer the drag
+   maths is exact. */
 .map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; }
 .map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #map{ position:absolute; inset:0; background:transparent; z-index:1; }
 #map.leaflet-container{ font:inherit; outline:none; background:transparent; }
-/* Leaflet zoom control: dark, lifted clear of the speed card */
-.leaflet-bar{ border:1px solid var(--line) !important; box-shadow:0 14px 34px rgba(0,0,0,.45) !important; }
-.leaflet-bar a{ background:rgba(26,26,28,.94) !important; color:#fff !important; border-bottom:1px solid var(--line) !important;
-  width:44px !important; height:44px !important; line-height:44px !important; font-size:22px !important; }
-.leaflet-bar a:last-child{ border-bottom:none !important; }
-.leaflet-bottom .leaflet-control{ margin-bottom:150px; }
-.leaflet-right .leaflet-control{ margin-right:22px; }
-@media (max-width:700px){
-  /* Portrait phone: the scaled stage is letterboxed mid-viewport and its
-     speed card lands on the bottom-right zoom control — lift the zoom
-     control clear of the stage band. */
-  .leaflet-bottom .leaflet-control-zoom{ margin-bottom:380px; }
-}
+/* Zoom / centre / basemap-mode are custom dashboard chrome (see
+   .map-controls below), not Leaflet's stock control, so they live in
+   the scaled stage and stay aligned with the other cards at any size. */
 .leaflet-control-attribution{ background:rgba(20,20,22,.72) !important; color:#8b8f8a !important; font-size:11px !important; }
 .leaflet-control-attribution a{ color:#8b8f8a !important; }
-/* Map load status / retry chip (shown only while loading or after a failure) */
-#mapStatus{ position:absolute; left:50%; bottom:26px; transform:translateX(-50%); z-index:500;
+/* Map load status / retry chip (shown only while loading or after a
+   failure). Lives in the stage, above the media card — inside the map
+   layer it painted underneath the stage chrome and got covered. */
+#mapStatus{ position:absolute; left:50%; bottom:196px; transform:translateX(-50%); z-index:55;
   display:flex; align-items:center; gap:12px; background:rgba(26,26,28,.94); border:1px solid var(--line);
-  border-radius:999px; padding:12px 20px; font-size:16px; font-weight:700; color:var(--mut);
-  box-shadow:0 14px 34px rgba(0,0,0,.45); pointer-events:none; white-space:nowrap; max-width:94vw; }
+  border-radius:999px; padding:14px 22px; font-size:19px; font-weight:700; color:var(--mut);
+  box-shadow:0 14px 34px rgba(0,0,0,.45); pointer-events:none; white-space:nowrap; max-width:1500px; }
 #mapStatus button{ pointer-events:auto; background:var(--grn); color:var(--on-accent); border-radius:999px;
-  padding:8px 16px; font-size:15px; font-weight:800; flex:none; }
-@media (max-width:700px){
-  #mapStatus{ white-space:normal; text-align:center; border-radius:22px; bottom:16px; }
-}
+  padding:9px 18px; font-size:17px; font-weight:800; flex:none; }
 .scrim{ position:absolute; inset:0; pointer-events:none;
   background:linear-gradient(180deg, rgba(10,10,11,.42), transparent 26%, transparent 74%, rgba(10,10,11,.38)); }
 
@@ -104,11 +97,25 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
   box-shadow:0 14px 34px rgba(0,0,0,.45); }
 
 /* Left rail — icons only default (108px). Labels mode: body.rail-labels */
-.rail{ position:absolute; left:26px; top:26px; bottom:26px; width:108px; padding:16px 12px;
-  display:flex; flex-direction:column; align-items:center; gap:6px; z-index:40;
+.rail-wrap{ position:absolute; left:26px; top:26px; bottom:26px; width:108px; z-index:40; transition:width .22s ease; }
+.rail{ position:absolute; inset:0; padding:16px 12px 52px;
+  display:flex; flex-direction:column; align-items:center; gap:6px;
   background:rgba(22,22,24,.94); border:1px solid var(--line); border-radius:30px;
-  backdrop-filter:blur(6px); transition:width .22s ease; overflow-y:auto; scrollbar-width:none; }
-.rail::-webkit-scrollbar{ display:none; }
+  backdrop-filter:blur(6px); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.30) transparent; }
+.rail::-webkit-scrollbar{ width:5px; }
+.rail::-webkit-scrollbar-thumb{ background:rgba(255,255,255,.28); border-radius:3px; }
+.rail::-webkit-scrollbar-track{ background:transparent; }
+/* Scroll cue: fade + chevron at the rail's bottom edge, shown only while
+   more menu items sit below the fold. */
+.rail-hint{ position:absolute; left:1px; right:1px; bottom:1px; height:52px; z-index:2;
+  display:flex; align-items:flex-end; justify-content:center; padding-bottom:7px; gap:5px;
+  background:linear-gradient(180deg, rgba(22,22,24,0), rgba(22,22,24,.96) 62%);
+  border-radius:0 0 29px 29px; color:var(--mut); font-size:13px; font-weight:800; letter-spacing:.06em;
+  pointer-events:none; opacity:1; transition:opacity .25s ease; }
+.rail-hint.off{ opacity:0; }
+.rail-hint svg{ animation:railbob 1.8s ease-in-out infinite; }
+@keyframes railbob{ 0%,100%{ transform:translateY(0); } 50%{ transform:translateY(3px); } }
+@media (prefers-reduced-motion: reduce){ .rail-hint svg{ animation:none; } }
 .rail button{ width:100%; min-height:48px; padding:5px 0; display:flex; align-items:center; justify-content:center;
   gap:14px; border-radius:16px; color:var(--mut); }
 .rail button .r-ic{ width:42px; height:42px; border-radius:13px; background:rgba(255,255,255,.06);
@@ -123,7 +130,8 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 .rail .rail-test{ width:100%; min-height:48px; display:flex; align-items:center; justify-content:center;
   border-radius:16px; color:var(--dim); font-size:15px; font-weight:800; letter-spacing:.04em;
   border:1.5px solid rgba(255,255,255,.14); }
-body.rail-labels .rail{ width:272px; padding:16px 14px; }
+body.rail-labels .rail-wrap{ width:272px; }
+body.rail-labels .rail{ padding:16px 14px 52px; }
 body.rail-labels .rail button{ justify-content:flex-start; padding:9px 14px; }
 body.rail-labels .rail button .r-name{ display:block; }
 body.rail-labels .rail .rail-more{ justify-content:flex-start; padding:9px 14px; }
@@ -180,6 +188,18 @@ body.rail-labels .eta-chip{ left:1292px; }
 .speed-card .unit{ font-size:24px; font-weight:600; color:var(--mut); }
 .speed-card .src{ font-size:17px; font-weight:800; letter-spacing:.08em; color:var(--grn-bright);
   background:color-mix(in srgb, var(--grn) 16%, transparent); padding:6px 12px; border-radius:8px; }
+
+/* Map controls — zoom, centre on current location, basemap mode.
+   In the scaled stage (not Leaflet controls) so they align with the
+   speed card below them at every screen size. */
+.map-controls{ position:absolute; right:30px; bottom:186px; z-index:20; display:flex; flex-direction:column; align-items:flex-end; gap:14px; }
+.mc-zoom{ display:flex; flex-direction:column; background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:20px; overflow:hidden; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.mc-zoom button{ width:64px; height:60px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:30px; font-weight:700; line-height:1; }
+.mc-zoom button + button{ border-top:1px solid var(--line-soft); }
+.mc-zoom button.mc-center{ color:var(--grn-bright); }
+.mc-modes{ display:flex; background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px; padding:5px; gap:4px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.mc-modes button{ padding:11px 20px; border-radius:999px; font-size:18px; font-weight:700; color:var(--mut); white-space:nowrap; }
+.mc-modes button.on{ background:var(--grn); color:var(--on-accent); }
 
 /* ETA chip */
 .eta-chip{ position:absolute; transform:translateX(-50%); bottom:30px; padding:16px 28px; z-index:19;
@@ -244,7 +264,7 @@ body.rail-labels .eta-chip{ left:1292px; }
 /* Test controls panel (hosted test only — the real Settings screen comes later) */
 .test-panel{ position:absolute; left:160px; bottom:30px; z-index:50; width:520px; padding:22px 24px;
   background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:24px;
-  box-shadow:0 18px 44px rgba(0,0,0,.55); }
+  box-shadow:0 18px 44px rgba(0,0,0,.55); max-height:884px; overflow-y:auto; }
 body.rail-labels .test-panel{ left:324px; }
 .test-panel h2{ margin:0 0 4px; font-size:22px; font-weight:800; }
 .test-panel p{ margin:0 0 16px; font-size:16px; font-weight:600; color:var(--mut); line-height:1.45; }
@@ -257,11 +277,29 @@ body.rail-labels .test-panel{ left:324px; }
 .test-panel .tp-swatch.on{ border-color:#fff; box-shadow:0 0 0 3px var(--grn); }
 .test-panel .tp-close{ margin-top:18px; padding:12px 22px; border-radius:14px; background:#fff; color:#111;
   font-size:17px; font-weight:800; }
+.test-panel .tp-hint{ margin:10px 0 0; }
+/* Menu order editor: one row per screen, drag by the handle. */
+.mo-list{ margin-top:12px; display:flex; flex-direction:column; gap:8px; max-height:384px; overflow-y:auto; padding-right:4px; }
+.mo-row{ display:flex; align-items:center; gap:12px; padding:9px 12px; background:rgba(255,255,255,.05);
+  border:1px solid var(--line-soft); border-radius:14px; font-size:17px; font-weight:700; color:#fff; }
+.mo-row .mo-num{ width:24px; flex:none; color:var(--dim); font-weight:800; text-align:right; }
+.mo-row .mo-ic{ width:34px; height:34px; flex:none; display:flex; align-items:center; justify-content:center;
+  border-radius:10px; background:rgba(255,255,255,.06); color:var(--mut); }
+.mo-row .mo-ic svg{ width:22px; height:22px; }
+.mo-row .mo-name{ flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.mo-handle{ flex:none; width:38px; height:38px; display:flex; align-items:center; justify-content:center;
+  color:var(--dim); cursor:grab; touch-action:none; border-radius:10px; }
+.mo-handle:active{ cursor:grabbing; }
+.mo-handle-off{ cursor:default; }
+.mo-row.dragging{ background:#2e2f34; border-color:var(--grn); box-shadow:0 16px 34px rgba(0,0,0,.55); position:relative; z-index:3; }
+.mo-row.pinned{ opacity:.6; }
+.mo-tag{ flex:none; font-size:12px; font-weight:800; letter-spacing:.07em; color:var(--dim); }
 </style>
 </head>
 <body>
-<!-- Map layer: fixed to the viewport, OUTSIDE the scaled stage, so the
-     map's pointer maths stays exact (see the .map-fixed note in the CSS). -->
+<!-- Map layer: OUTSIDE the scaled stage but sized by fit() to the stage's
+     exact box, so the map's pointer maths stays exact and the map shares
+     the dashboard's layout (see the .map-fixed note in the CSS). -->
 <div class="map-fixed" id="mapFixed">
         <!-- Schematic fallback map: shown until the real map starts. -->
         <svg class="schematic" id="schematicMap" viewBox="0 0 1920 960" preserveAspectRatio="none" aria-hidden="true">
@@ -276,7 +314,6 @@ body.rail-labels .test-panel{ left:324px; }
           <circle cx="1620" cy="300" r="17" fill="#e5484d"/>
         </svg>
         <div id="map" aria-label="Map of Phnom Penh"></div>
-        <div id="mapStatus" role="status"><span id="mapStatusTxt">Map loading…</span><button type="button" id="mapRetry" hidden>Retry map</button></div>
 </div>
 
 <div class="stage-wrap" id="stageWrap">
@@ -284,8 +321,13 @@ body.rail-labels .test-panel{ left:324px; }
     <div class="dash rail-icons" id="dash">
       <div class="scrim"></div>
 
-      <!-- Left rail (icons only by default; labels via Test controls) -->
-      <nav class="rail" id="rail" aria-label="Dashboard screens"></nav>
+      <!-- Left rail (icons only by default; labels via Test controls).
+           The rail is the one element allowed to scroll; the hint at its
+           bottom edge shows while more menu items sit below the fold. -->
+      <div class="rail-wrap" id="railWrap">
+        <nav class="rail" id="rail" aria-label="Dashboard screens"></nav>
+        <div class="rail-hint off" id="railHint" aria-hidden="true"></div>
+      </div>
 
       <!-- Search pill -->
       <div class="pill" id="searchPill" role="search" aria-label="Where to?">
@@ -316,6 +358,20 @@ body.rail-labels .test-panel{ left:324px; }
 
       <!-- Speed card -->
       <div class="speed-card"><span class="num" id="speedNum">--</span><span class="unit">km/h</span><span class="src">GPS</span></div>
+
+      <!-- Map controls: basemap mode, zoom, centre on current location -->
+      <div class="map-controls" aria-label="Map controls">
+        <div class="mc-modes" role="group" aria-label="Map mode">
+          <button type="button" data-map-mode="road" class="on">Road</button>
+          <button type="button" data-map-mode="sat">Satellite</button>
+          <button type="button" data-map-mode="both">Both</button>
+        </div>
+        <div class="mc-zoom">
+          <button type="button" id="mcZoomIn" aria-label="Zoom in">+</button>
+          <button type="button" id="mcZoomOut" aria-label="Zoom out">−</button>
+          <button type="button" id="mcCenter" class="mc-center" aria-label="Centre on current location"></button>
+        </div>
+      </div>
 
       <!-- ETA chip -->
       <div class="eta-chip" id="etaChip" hidden><span class="live"></span><span id="etaTxt"></span></div>
@@ -358,7 +414,7 @@ body.rail-labels .test-panel{ left:324px; }
       <!-- Test controls (hosted test only) -->
       <div class="test-panel" id="testPanel" hidden>
         <h2>Test controls — hosted test only</h2>
-        <p>These two settings live in the Settings screen in the real build. Here they are exposed so the Home design can be tried in both modes.</p>
+        <p>These settings live in the Settings screen in the real build. Here they are exposed so the Home design can be tried in every mode. Menu order applies to the rail straight away.</p>
         <div class="tp-row"><span class="tp-label">Left menu style</span>
           <button type="button" class="tp-opt" id="tpRailIcons">Icons only</button>
           <button type="button" class="tp-opt" id="tpRailLabels">Icon + name</button>
@@ -373,8 +429,17 @@ body.rail-labels .test-panel{ left:324px; }
         <div class="tp-row"><span class="tp-label">Route</span>
           <button type="button" class="tp-opt" id="tpClearRoute">Clear route</button>
         </div>
+        <div class="tp-row"><span class="tp-label">Menu order</span>
+          <button type="button" class="tp-opt" id="tpResetOrder">Reset order</button>
+        </div>
+        <p class="tp-hint">Drag a row by its handle to reorder the left menu. Settings stays last.</p>
+        <div class="mo-list" id="menuOrderList"></div>
         <button type="button" class="tp-close" id="tpClose">Close</button>
       </div>
+
+      <!-- Map load status chip (in the stage so it paints above the
+           media card; the map layer itself sits below the chrome) -->
+      <div id="mapStatus" role="status"><span id="mapStatusTxt">Map loading…</span><button type="button" id="mapRetry" hidden>Retry map</button></div>
 
       <div class="toast" id="toast" role="status" aria-live="polite"></div>
     </div>
@@ -406,9 +471,27 @@ body.rail-labels .test-panel{ left:324px; }
 
   /* ---------- Stage scaling ---------- */
   function fit(){
-    var w=$('stageWrap'); var s=w.clientWidth/1920;
+    /* The dashboard fits the viewport exactly: contain-fit on BOTH axes,
+       so it never scrolls and never overflows. The map layer is then
+       sized to the stage's rendered box, so map and chrome share one
+       layout. (Before, the stage was scaled from width alone while the
+       map filled the whole viewport — on screens wider than 2:1 the
+       stage's bottom chrome fell off the bottom edge and the map's own
+       controls/attribution floated mid-screen, off the layout.) */
+    var vw=window.innerWidth||1920, vh=window.innerHeight||960;
+    var s=Math.min(vw/1920, vh/960);
+    var w=$('stageWrap');
     $('stage').style.transform='scale('+s+')';
+    w.style.width=(1920*s)+'px';
     w.style.height=(960*s)+'px';
+    var mf=$('mapFixed');
+    mf.style.left=((vw-1920*s)/2)+'px';
+    mf.style.top=((vh-960*s)/2)+'px';
+    mf.style.width=(1920*s)+'px';
+    mf.style.height=(960*s)+'px';
+    mf.style.right='auto'; mf.style.bottom='auto';
+    if(map){ try { map.invalidateSize(); } catch(e){} }
+    updateRailHint();
   }
   window.addEventListener('resize', fit);
 
@@ -442,9 +525,14 @@ body.rail-labels .test-panel{ left:324px; }
     prev:'<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg>',
     next:'<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.5v13l10.5-6.5z"/></svg>',
     play:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
-    pause:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>'
+    pause:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>',
+    target:'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+    grip:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/></svg>',
+    chevD:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>'
   };
   $('searchMag').innerHTML=IC.search; $('searchGo').innerHTML=IC.arrow;
+  $('mcCenter').innerHTML=IC.target;
+  $('railHint').innerHTML=IC.chevD+'<span>Scroll</span>';
   $('turnIcon').innerHTML=IC.turn; $('wxIcon').innerHTML=IC.wx;
   $('pillPrev').innerHTML=IC.prev; $('pillNext').innerHTML=IC.next;
 
@@ -479,44 +567,69 @@ body.rail-labels .test-panel{ left:324px; }
     }
   };
 
-  /* ---------- Rail: one screen list (Home only in this build) ---------- */
-  var SCREENS=[
-    {id:'home', name:'Home', icon:'home'},
-    {id:'nav', name:'Navigation', icon:'nav'},
-    {id:'media', name:'Media', icon:'media'},
-    {id:'radio', name:'Radio & Podcasts', icon:'radio'},
-    {id:'apps', name:'Apps & Web', icon:'apps'},
-    {id:'phone', name:'Phone', icon:'phone'},
-    {id:'messages', name:'Messages', icon:'msg'},
-    {id:'calendar', name:'Calendar', icon:'cal'},
-    {id:'weather', name:'Weather', icon:'wx'},
-    {id:'nearby', name:'Nearby Places', icon:'near'},
-    {id:'alerts', name:'Notifications', icon:'bell'},
-    {id:'voice', name:'Voice', icon:'voice'},
-    {id:'status', name:'Phone Status', icon:'status'},
-    {id:'settings', name:'Settings', icon:'settings'}
-  ];
+  /* ---------- Rail: screen list + user menu order ---------- */
+  var SCREEN_DEFS={
+    home:{name:'Home', icon:'home'},
+    nav:{name:'Navigation', icon:'nav'},
+    media:{name:'Media', icon:'media'},
+    radio:{name:'Radio & Podcasts', icon:'radio'},
+    apps:{name:'Apps & Web', icon:'apps'},
+    phone:{name:'Phone', icon:'phone'},
+    messages:{name:'Messages', icon:'msg'},
+    calendar:{name:'Calendar', icon:'cal'},
+    weather:{name:'Weather', icon:'wx'},
+    nearby:{name:'Nearby Places', icon:'near'},
+    alerts:{name:'Notifications', icon:'bell'},
+    voice:{name:'Voice', icon:'voice'},
+    status:{name:'Phone Status', icon:'status'},
+    settings:{name:'Settings', icon:'settings'}
+  };
+  /* Default order (Naomi's pick): Apps & Web sits in the middle (7th of
+     14); Settings is pinned last and never takes part in reordering. */
+  var DEFAULT_ORDER=['home','nav','media','phone','messages','weather','apps','nearby','radio','alerts','voice','calendar','status'];
+  var PINNED_LAST='settings';
+  var menuOrder=DEFAULT_ORDER.slice();
+  var currentScreen='home';
   var rail=$('rail');
-  SCREENS.forEach(function(s){
-    var b=document.createElement('button');
-    b.type='button'; b.dataset.goto=s.id; b.setAttribute('aria-label', s.name); b.title=s.name;
-    b.innerHTML='<span class="r-ic">'+IC[s.icon]+'</span><span class="r-name">'+s.name+'</span>';
-    b.addEventListener('click', function(){ onRailTap(s.id, s.name); });
-    rail.appendChild(b);
-  });
   var more=document.createElement('div'); more.className='rail-more'; more.innerHTML='+<span>&nbsp;Add a screen…</span>'; rail.appendChild(more);
   var testBtn=document.createElement('button'); testBtn.type='button'; testBtn.className='rail-test';
   testBtn.textContent='TEST'; testBtn.title='Test controls (hosted test only)';
   testBtn.setAttribute('aria-label','Test controls');
   testBtn.addEventListener('click', function(){ $('testPanel').hidden=false; });
   rail.appendChild(testBtn);
+  var railBtns={};
+  function buildRail(){
+    Object.keys(railBtns).forEach(function(id){ railBtns[id].remove(); });
+    railBtns={};
+    menuOrder.concat([PINNED_LAST]).forEach(function(id){
+      var s=SCREEN_DEFS[id]; if(!s) return;
+      var b=document.createElement('button');
+      b.type='button'; b.dataset.goto=id; b.setAttribute('aria-label', s.name); b.title=s.name;
+      b.innerHTML='<span class="r-ic">'+IC[s.icon]+'</span><span class="r-name">'+s.name+'</span>';
+      b.addEventListener('click', function(){ onRailTap(id, s.name); });
+      rail.insertBefore(b, more);
+      railBtns[id]=b;
+    });
+    markRail(currentScreen);
+    updateRailHint();
+  }
   function markRail(id){
+    currentScreen=id;
     Array.prototype.forEach.call(rail.querySelectorAll('button[data-goto]'), function(b){
       var on=b.dataset.goto===id; b.classList.toggle('on', on);
       if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
     });
   }
-  markRail('home');
+  /* Scroll cue: visible slim scrollbar (CSS) + fade/chevron hint while
+     more items sit below the rail's fold. */
+  function updateRailHint(){
+    var hint=$('railHint'); if(!hint) return;
+    var can=rail.scrollHeight > rail.clientHeight + 2;
+    var atBottom=rail.scrollTop + rail.clientHeight >= rail.scrollHeight - 4;
+    hint.classList.toggle('off', !(can && !atBottom));
+  }
+  rail.addEventListener('scroll', updateRailHint);
+  buildRail();
   function onRailTap(id, name){
     if(id==='home'){ markRail('home'); return; }
     markRail(id);
@@ -532,6 +645,7 @@ body.rail-labels .test-panel{ left:324px; }
     document.body.classList.toggle('rail-icons', railMode!=='labels');
     $('tpRailIcons').classList.toggle('on', railMode==='icons');
     $('tpRailLabels').classList.toggle('on', railMode==='labels');
+    updateRailHint();
   }
   function setAccent(name){
     var ok=['green','ocean','amber','coral','violet'];
@@ -552,6 +666,97 @@ body.rail-labels .test-panel{ left:324px; }
   $('tpClose').addEventListener('click', function(){ $('testPanel').hidden=true; });
   $('tpClearRoute').addEventListener('click', function(){ clearRoute(); $('testPanel').hidden=true; toast('Route cleared'); });
   setRailMode('icons'); setAccent('green');
+
+  /* ---------- Menu order editor: drag rows to reorder the rail ----------
+     Pointer-based dragging (works with touch and mouse — HTML5
+     drag-and-drop does not fire on touchscreens). The dragged row
+     follows the pointer; crossing a neighbour's slot swaps them live.
+     Settings is rendered pinned at the end with no handle and can
+     never be moved or overtaken. The order lives in menuOrder for the
+     session and the rail rebuilds from it on every drop. */
+  var moList=$('menuOrderList');
+  function moRow(id, idx, pinned){
+    var s=SCREEN_DEFS[id];
+    var row=document.createElement('div');
+    row.className='mo-row'+(pinned?' pinned':'');
+    row.dataset.id=id;
+    row.innerHTML=(pinned
+        ? '<span class="mo-handle mo-handle-off"></span>'
+        : '<span class="mo-handle" role="button" aria-label="Drag to reorder '+s.name+'">'+IC.grip+'</span>')
+      +'<span class="mo-num">'+(idx+1)+'</span>'
+      +'<span class="mo-ic">'+IC[s.icon]+'</span>'
+      +'<span class="mo-name">'+s.name+'</span>'
+      +(pinned? '<span class="mo-tag">ALWAYS LAST</span>' : '');
+    if(!pinned) attachMoDrag(row);
+    return row;
+  }
+  function buildMenuOrderList(){
+    moList.innerHTML='';
+    menuOrder.forEach(function(id, i){ moList.appendChild(moRow(id, i, false)); });
+    moList.appendChild(moRow(PINNED_LAST, menuOrder.length, true));
+  }
+  function renumberMoList(){
+    Array.prototype.forEach.call(moList.querySelectorAll('.mo-row'), function(r, i){
+      r.querySelector('.mo-num').textContent=String(i+1);
+    });
+  }
+  function commitMenuOrder(){
+    var ids=[];
+    Array.prototype.forEach.call(moList.querySelectorAll('.mo-row'), function(r){
+      if(r.dataset.id!==PINNED_LAST && DEFAULT_ORDER.indexOf(r.dataset.id)>=0) ids.push(r.dataset.id);
+    });
+    DEFAULT_ORDER.forEach(function(id){ if(ids.indexOf(id)<0) ids.push(id); });
+    menuOrder=ids;
+    buildRail();
+    renumberMoList();
+  }
+  function attachMoDrag(row){
+    var handle=row.querySelector('.mo-handle');
+    var drag=null;
+    handle.addEventListener('pointerdown', function(e){
+      e.preventDefault();
+      var rect=row.getBoundingClientRect();
+      var scale=(row.offsetHeight>0)? rect.height/row.offsetHeight : 1;
+      drag={ startY:e.clientY, scale:scale, slot:(row.offsetHeight+8)*scale };
+      row.classList.add('dragging');
+      try { handle.setPointerCapture(e.pointerId); } catch(err){}
+    });
+    handle.addEventListener('pointermove', function(e){
+      if(!drag) return;
+      var dy=e.clientY-drag.startY;
+      row.style.transform='translateY('+(dy/drag.scale)+'px)';
+      var prev=row.previousElementSibling;
+      if(prev && dy < -drag.slot/2){
+        moList.insertBefore(row, prev);
+        drag.startY-=drag.slot;
+        row.style.transform='translateY('+((e.clientY-drag.startY)/drag.scale)+'px)';
+        renumberMoList();
+        return;
+      }
+      var next=row.nextElementSibling;
+      if(next && next.dataset.id!==PINNED_LAST && dy > drag.slot/2){
+        moList.insertBefore(row, next.nextElementSibling);
+        drag.startY+=drag.slot;
+        row.style.transform='translateY('+((e.clientY-drag.startY)/drag.scale)+'px)';
+        renumberMoList();
+      }
+    });
+    function endDrag(){
+      if(!drag) return;
+      drag=null;
+      row.classList.remove('dragging');
+      row.style.transform='';
+      commitMenuOrder();
+    }
+    handle.addEventListener('pointerup', endDrag);
+    handle.addEventListener('pointercancel', endDrag);
+  }
+  $('tpResetOrder').addEventListener('click', function(){
+    menuOrder=DEFAULT_ORDER.slice();
+    buildRail(); buildMenuOrderList();
+    toast('Menu order reset');
+  });
+  buildMenuOrderList();
 
   /* ---------- Clock ---------- */
   function tickClock(){
@@ -674,20 +879,68 @@ body.rail-labels .test-panel{ left:324px; }
      on the phone (its CDN script + blob workers + WebGL are blocked
      there), which is why the chip said "Map could not load" while the
      rest of the page — weather included — worked fine.
-     Tile source: Esri World Dark Gray (base + reference/labels overlay).
-     It is a key-free dark raster service. CARTO's dark_all endpoint —
-     used before — now returns tiles watermarked "API KEY REQUIRED"
-     (verified: the tile image itself carries the watermark), so it can
-     no longer be used without an account key we do not have. */
+     Tile sources: key-free Esri raster services — World Dark Gray
+     (base + reference/labels overlay) for Road mode, World Imagery for
+     Satellite, and imagery + road/label overlays for Both. CARTO's
+     dark_all endpoint — used before — now returns tiles watermarked
+     "API KEY REQUIRED" (verified: the tile image itself carries the
+     watermark), so it can no longer be used without an account key we
+     do not have. */
   var HOME_LL=[104.92, 11.55]; /* [lng, lat], as the routing code below uses */
   var HOME_LATLNG=[11.55, 104.92];
   var map=null, mapReady=false, routeGroup=null, routeMainLine=null;
+  var locGroup=null, locMarker=null, locHalo=null;
+  var roadBase=null, roadRef=null, satBase=null, satRoads=null;
+  var mapMode='road';
   function accentColor(){
     var v=getComputedStyle(document.documentElement).getPropertyValue('--grn').trim();
     return v || '#2fbf9a';
   }
   function syncRouteColor(){
     if(routeMainLine){ try { routeMainLine.setStyle({ color:accentColor() }); } catch(e){} }
+    if(locMarker){ try { locMarker.setStyle({ fillColor:accentColor() }); } catch(e){} }
+    if(locHalo){ try { locHalo.setStyle({ fillColor:accentColor() }); } catch(e){} }
+  }
+  /* Basemap modes: Road (dark streets + labels), Satellite (imagery),
+     Both (imagery + road overlay + labels). */
+  function setBasemap(mode){
+    if(['road','sat','both'].indexOf(mode)<0) mode='road';
+    mapMode=mode;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-map-mode]'), function(b){
+      b.classList.toggle('on', b.getAttribute('data-map-mode')===mode);
+    });
+    if(!map) return;
+    [roadBase, roadRef, satBase, satRoads].forEach(function(l){ if(l && map.hasLayer(l)) map.removeLayer(l); });
+    if(mode==='road'){
+      if(roadBase) roadBase.addTo(map);
+      if(roadRef) roadRef.addTo(map);
+    } else if(mode==='sat'){
+      if(satBase) satBase.addTo(map);
+    } else {
+      if(satBase) satBase.addTo(map);
+      if(satRoads) satRoads.addTo(map);
+      if(roadRef) roadRef.addTo(map);
+    }
+  }
+  /* Current location: from the phone bridge (GPS), home point as fallback. */
+  function currentLatLng(){
+    var loc=PhoneBridge.getLocation();
+    return (loc.lat && loc.lng) ? [loc.lat, loc.lng] : HOME_LATLNG;
+  }
+  function updateLocMarker(){
+    if(!map || !locGroup) return;
+    var ll=currentLatLng(), c=accentColor();
+    if(!locMarker){
+      locHalo=L.circleMarker(ll, { radius:17, stroke:false, fillColor:c, fillOpacity:.22 }).addTo(locGroup);
+      locMarker=L.circleMarker(ll, { radius:8, color:'#ffffff', weight:3, fillColor:c, fillOpacity:1 }).addTo(locGroup);
+    } else {
+      locMarker.setLatLng(ll); locHalo.setLatLng(ll);
+    }
+  }
+  function centerOnLocation(){
+    if(!map) return;
+    updateLocMarker();
+    map.flyTo(currentLatLng(), Math.max(map.getZoom(), 15), { duration:0.8 });
   }
   /* Map load state is visible on screen (chip over the map) instead of a
      silent failure, where any hiccup left the static schematic up. */
@@ -714,9 +967,9 @@ body.rail-labels .test-panel{ left:324px; }
   function initMap(){
     setMapStatus('loading');
     if(typeof L==='undefined'){ setMapStatus('failed'); return; }
-    if(map){ try { map.remove(); } catch(e){} map=null; routeGroup=null; routeMainLine=null; }
+    if(map){ try { map.remove(); } catch(e){} map=null; routeGroup=null; routeMainLine=null; locGroup=null; locMarker=null; locHalo=null; }
     mapReady=false;
-    var tilesLoaded=0, tileErrors=0, baseLayer=null;
+    var tilesLoaded=0, tileErrors=0;
     function markLive(){
       if(mapReady) return;
       clearTimeout(mapLoadTimer);
@@ -725,37 +978,41 @@ body.rail-labels .test-panel{ left:324px; }
       setMapStatus('live');
       if(pendingDest){ var d=pendingDest; pendingDest=null; showDestPoint(d[0], d[1]); }
     }
-    function makeBaseLayer(){
-      /* Esri World Dark Gray base: dark streets, no API key, no
-         watermark. Native tiles stop at z16, so maxNativeZoom lets
-         Leaflet upscale them when the driver zooms further in. */
-      var layer=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom:18, maxNativeZoom:16,
-          attribution:'© Esri, HERE, Garmin, OpenStreetMap contributors' });
+    function counted(layer){
       layer.on('tileload', function(){ tilesLoaded++; if(tilesLoaded>=2) markLive(); });
-      layer.on('tileerror', function(){
-        tileErrors++;
-        /* Tiles unreachable from this network: fail honestly (dark
-           schematic + Retry chip) rather than falling back to a light
-           tile source that would break the Night Map theme. */
-        if(!mapReady && tilesLoaded===0 && tileErrors>=6) setMapStatus('failed');
-      });
       return layer;
     }
-    function makeLabelLayer(){
-      /* Transparent companion layer carrying the place and street
-         labels for the dark-gray base above. */
-      return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom:18, maxNativeZoom:16 });
-    }
     try {
+    /* Basemap layers for the three modes (see setBasemap). Road base:
+       dark streets, no API key, no watermark; native tiles stop at
+       z16, so maxNativeZoom lets Leaflet upscale them when the driver
+       zooms further in. */
+    roadBase=counted(L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom:18, maxNativeZoom:16,
+        attribution:'© Esri, HERE, Garmin, OpenStreetMap contributors' }));
+    roadBase.on('tileerror', function(){
+      tileErrors++;
+      /* Tiles unreachable from this network: fail honestly (dark
+         schematic + Retry chip) rather than pretending the map works. */
+      if(!mapReady && tilesLoaded===0 && tileErrors>=6) setMapStatus('failed');
+    });
+    /* Transparent companion layer carrying the place and street labels
+       for the dark-gray base — reused as the label overlay in Both mode. */
+    roadRef=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom:18, maxNativeZoom:16 });
+    satBase=counted(L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom:18, attribution:'© Esri, Maxar, Earthstar Geographics' }));
+    satRoads=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom:18 });
       map=L.map('map', { zoomControl:false, attributionControl:true })
         .setView(HOME_LATLNG, 13);
-      L.control.zoom({ position:'bottomright' }).addTo(map);
+      /* Drop the "Leaflet" prefix link: at phone size it lands under
+         the media card and can't be tapped; the Esri credit stays. */
+      if(map.attributionControl) map.attributionControl.setPrefix(false);
       routeGroup=L.layerGroup().addTo(map);
-      baseLayer=makeBaseLayer();
-      baseLayer.addTo(map);
-      makeLabelLayer().addTo(map);
+      locGroup=L.layerGroup().addTo(map);
+      setBasemap(mapMode);
+      updateLocMarker();
     } catch(e){ setMapStatus('failed'); return; }
     clearTimeout(mapLoadTimer);
     mapLoadTimer=setTimeout(function(){ if(!mapReady) setMapStatus('failed'); }, 12000);
@@ -765,7 +1022,7 @@ body.rail-labels .test-panel{ left:324px; }
   var mapResizeTimer=null;
   window.addEventListener('resize', function(){
     clearTimeout(mapResizeTimer);
-    mapResizeTimer=setTimeout(function(){ if(mapReady && map){ try { map.invalidateSize(); } catch(e){} } }, 150);
+    mapResizeTimer=setTimeout(function(){ if(map){ try { map.invalidateSize(); } catch(e){} } }, 150);
   });
   function drawRoute(geometry, destLL){
     if(!mapReady || !map || !routeGroup) return;
@@ -788,6 +1045,14 @@ body.rail-labels .test-panel{ left:324px; }
     if(mapReady && map && routeGroup){ routeGroup.clearLayers(); routeMainLine=null; }
   }
   initMap();
+
+  /* ---------- Map controls: zoom / centre / basemap mode ---------- */
+  $('mcZoomIn').addEventListener('click', function(){ if(map) map.zoomIn(); });
+  $('mcZoomOut').addEventListener('click', function(){ if(map) map.zoomOut(); });
+  $('mcCenter').addEventListener('click', function(){ centerOnLocation(); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-map-mode]'), function(b){
+    b.addEventListener('click', function(){ setBasemap(b.getAttribute('data-map-mode')); });
+  });
 
   /* ---------- Search pill → Nominatim → OSRM route ---------- */
   var routeActive=false, navDest=null;
@@ -909,6 +1174,10 @@ body.rail-labels .test-panel{ left:324px; }
   /* ---------- Test hooks (verification only) ---------- */
   window.NightMapTest={ wxKeyFor:wxKeyFor, WMO:WMO, setRailMode:setRailMode, setAccent:setAccent,
     clearRoute:clearRoute, isMapReady:function(){ return mapReady; },
+    getMenuOrder:function(){ return menuOrder.slice(); },
+    setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); },
+    mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
+    railHintVisible:function(){ return !$('railHint').classList.contains('off'); },
     mapStatus:function(){ return mapStatus; }, retryMap:initMap,
     mapCenter:function(){ if(!(mapReady && map)) return null; var c=map.getCenter(); return [c.lng, c.lat]; },
     isRouteActive:function(){ return routeActive; } };

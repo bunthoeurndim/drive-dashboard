@@ -49,3 +49,22 @@
 - Not tested: live Ferrostar rendering needs WebGL (no WebGL in the test
   sandbox); real GPS/media are mocked. Proven instead in AionLink's WebView
   (Build 55). Merge into `assets/carhome/` as Build 57 only after approval.
+
+## 2026-11-29 — v0.3.0 (layout fit + map controls + menu order)
+
+- Dashboard now contain-fits the viewport exactly on both axes — no page
+  scroll or overflow; map layer sized to the dashboard box, so footer/media
+  card, speed card, rail and attribution all stay inside the layout.
+- Map controls above the speed card: zoom +/-, centre button (flies to
+  current GPS location, accent location dot), mode Road / Satellite / Both
+  (Esri dark streets, World Imagery, imagery + road/label overlays; all key-free).
+- Left rail default order (Naomi approved, Apps in the middle): Home,
+  Navigation, Media, Phone, Messages, Weather, Apps & Web, Nearby Places,
+  Radio & Podcasts, Notifications, Voice, Calendar, Phone Status, Settings.
+- Menu order editor in Settings stand-in (Test controls): drag any row by its
+  handle to reorder, rail follows immediately; Settings pinned last;
+  Reset order restores the default. Note: order is held in memory for the
+  session on this static page — a reload restores the default order.
+- Rail is the only scrolling element, with a slim visible scrollbar plus a
+  fade-and-chevron "Scroll" cue at its bottom edge when more items sit below.
+- Map loading/retry chip moved above the media card so it can no longer be covered.
