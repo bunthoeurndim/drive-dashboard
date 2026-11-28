@@ -141,3 +141,15 @@
   where OSM has no limit recorded.
 - Not chased, per Naomi's decision: live traffic, Google reviews/hours,
   incidents, voice assistant, offline tiles.
+
+## 2026-11-29 — v0.4.1 (GNav)
+
+- Rail item renamed Navigation -> GNav (map-pin icon, id 'nav' kept, so
+  saved menu order and pinned-Settings logic are unaffected).
+- Tapping GNav opens the real Google Maps web (google.com/maps): in the car
+  through the phone bridge's separate browser WebView (same route as the
+  YouTube tile); in the hosted preview it falls back to a new browser tab,
+  with an honest toast if neither can open.
+- Home is untouched — it keeps our own Leaflet map with search, routes,
+  alternates, stops, saved places and speed limit. The webapp now carries
+  two map apps: Home (ours) and GNav (Google's).

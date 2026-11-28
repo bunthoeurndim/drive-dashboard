@@ -14,7 +14,12 @@
   multi-stop trips via waypoints; search keeps Home/Work, starred
   places and recents in local storage on this device; the speed card
   shows the OpenStreetMap maxspeed limit for the current road, or a
-  NO DATA sign when OSM has none recorded. Raster tiles are plain images, so the map needs no
+  NO DATA sign when OSM has none recorded. The rail's GNav item is the
+  second map app: it opens the real Google Maps web (live traffic,
+  Google places) through the phone bridge's browser — the separate,
+  unbridged WebView, like the YouTube tile — falling back to a new
+  browser tab where there is no bridge. Home keeps this page's own
+  map; GNav never replaces it. Raster tiles are plain images, so the map needs no
   WebGL and no web workers, both of which the hosted-page webview blocked
   for the old MapLibre build ("Map could not load" on the phone). The
   previous CARTO dark tiles now come back watermarked "API KEY
@@ -845,7 +850,7 @@ body.rail-labels .test-panel{ left:324px; }
   /* ---------- Rail: screen list + user menu order ---------- */
   var SCREEN_DEFS={
     home:{name:'Home', icon:'home'},
-    nav:{name:'Navigation', icon:'nav'},
+    nav:{name:'GNav', icon:'pin'},
     media:{name:'Media', icon:'media'},
     radio:{name:'Radio & Podcasts', icon:'radio'},
     apps:{name:'Apps & Web', icon:'apps'},
@@ -905,9 +910,38 @@ body.rail-labels .test-panel{ left:324px; }
   }
   rail.addEventListener('scroll', updateRailHint);
   buildRail();
+  /* ---------- GNav: the second map app — Google Maps web ----------
+     Home is this page's own map and stays exactly as it is. GNav
+     opens the real Google Maps web site, which is where Google's
+     live traffic and place data live; no embed or API key can bring
+     that inside this page. In the car it opens through the phone
+     bridge's browser — a separate, unbridged WebView, the same way
+     the YouTube tile opens youtube.com — so Google's own UI, sign-in
+     and all, runs there untouched. In this hosted test there is no
+     bridge browser (the mock's openBrowser returns false), so it
+     falls back to a new browser tab. Either way the dashboard stays
+     on Home underneath: GNav is a trip out, not a screen swap. */
+  var GNAV_URL='https://www.google.com/maps';
+  function openGNav(){
+    var viaBridge=false;
+    try { viaBridge=!!PhoneBridge.openBrowser(GNAV_URL); } catch(e){ viaBridge=false; }
+    if(viaBridge){
+      toast('Opening Google Maps…');
+      return true;
+    }
+    var w=null;
+    try { w=window.open(GNAV_URL, '_blank'); } catch(e){ w=null; }
+    if(w){
+      toast('Opening Google Maps…');
+      return true;
+    }
+    toast('Google Maps opens in the car browser — this test page cannot open it here');
+    return false;
+  }
   function onRailTap(id, name){
     if(id==='home'){ markRail('home'); return; }
     markRail(id);
+    if(id==='nav'){ openGNav(); setTimeout(function(){ markRail('home'); }, 2600); return; }
     toast(name + ' — coming in a later build');
     setTimeout(function(){ markRail('home'); }, 2600);
   }
@@ -1703,7 +1737,7 @@ body.rail-labels .test-panel{ left:324px; }
     if(removed) toast('Stop removed: '+removed.name);
     routeToAll();
   });
-  $('maneuverCard').addEventListener('click', function(){ /* Navigation screen is a later build. */ });
+  $('maneuverCard').addEventListener('click', function(){ /* Home IS the navigation screen; card tap does nothing yet. */ });
   function navSearch(q){
     var box=$('searchResults');
     box.hidden=false;
@@ -1838,6 +1872,7 @@ body.rail-labels .test-panel{ left:324px; }
     getMenuOrder:function(){ return menuOrder.slice(); },
     setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); },
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
+    gnavUrl:function(){ return GNAV_URL; }, openGNav:openGNav,
     bearingDeg:function(){ return bearing; }, setBearing:setBearing,
     routeInfo:function(){ return { routes:routesData.length, active:activeRouteIdx,
       stops:stops.map(function(s){ return s.name; }), dest:navDest? navDest.name : null }; },
