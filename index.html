@@ -3,9 +3,18 @@
   Night Map — Home, hosted as a web page for testing (not a file download).
   Dark map-first Home at 1920x960, phone-only data, Home screen only.
   Map: Leaflet (vendored in assets/, no CDN script) + key-free Esri
-  raster tiles in three modes — Road (World Dark Gray base + reference
-  labels), Satellite (World Imagery), Both (imagery + road/label
-  overlays; Both is the default view). Raster tiles are plain images, so the map needs no
+  raster tiles in three modes, picked from a drop-down in the map
+  controls — Road (World Dark Gray base + reference labels), Satellite
+  (World Imagery), Both (imagery + transportation + registered-place
+  label overlays; Both is the default view). The map also rotates,
+  Google-Maps style: rotate buttons step the bearing, the compass
+  button resets to north-up, and dragging while rotated follows the
+  finger. The route line is drawn slim. Routing (OSRM) offers grey
+  alternate routes with time-delta chips (tap one to swap it in) and
+  multi-stop trips via waypoints; search keeps Home/Work, starred
+  places and recents in local storage on this device; the speed card
+  shows the OpenStreetMap maxspeed limit for the current road, or a
+  NO DATA sign when OSM has none recorded. Raster tiles are plain images, so the map needs no
   WebGL and no web workers, both of which the hosted-page webview blocked
   for the old MapLibre build ("Map could not load" on the phone). The
   previous CARTO dark tiles now come back watermarked "API KEY
@@ -75,7 +84,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 /* The scaled stage must not swallow pointer events meant for the map:
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
-.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, .test-panel, .map-controls{ pointer-events:auto; }
+.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .test-panel, .map-controls{ pointer-events:auto; }
 .top-right, .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -87,22 +96,37 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    so a map inside the scaled stage pans/zooms with the wrong maths (at
    phone scale a full swipe moved the map ~1/5 of the swipe); in this
    untransformed layer the drag maths is exact. */
-.map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; }
+.map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; overflow:hidden; }
 .map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-#map{ position:absolute; inset:0; background:transparent; z-index:1; }
+/* The map element is an oversized square — side equal to the stage's
+   diagonal (the stage is always exactly 2:1, so 111.81% of its width
+   = 223.61% of its height) — centred on the stage, so setBearing()
+   can CSS-rotate it to any angle without ever uncovering a corner of
+   the stage; .map-fixed clips the overhang. At bearing 0 the
+   transform is a plain centring translate, under which Leaflet's
+   pointer maths stays exact (its local origin is the element's own
+   top-left corner, wherever that sits). */
+#map{ position:absolute; left:50%; top:50%; width:111.81%; height:223.61%;
+  transform:translate(-50%,-50%) rotate(0deg); transform-origin:center;
+  background:transparent; z-index:1; touch-action:none;
+  transition:transform .35s ease; }
+@media (prefers-reduced-motion: reduce){ #map{ transition:none; } }
 #map.leaflet-container{ font:inherit; outline:none; background:transparent; }
 /* Zoom / centre / basemap-mode are custom dashboard chrome (see
    .map-controls below), not Leaflet's stock control, so they live in
    the scaled stage and stay aligned with the other cards at any size. */
-/* The map's own footer (Leaflet attribution): small and unobtrusive at
-   the map's bottom edge. The map layer is unscaled, so a fixed pixel
-   size would stay native while every dashboard label shrinks with the
-   fit — on the phone it read as oversized. fit() therefore publishes
-   the dashboard scale as --attr-scale on the map layer and this footer
-   scales with the dashboard (7px floor so the credit stays legible). */
-.leaflet-control-attribution{ background:rgba(14,14,16,.5) !important; color:#6d716c !important;
-  font-size:max(7px, calc(12px * var(--attr-scale, 1))) !important; line-height:1.5 !important; padding:0 6px !important; }
-.leaflet-control-attribution a{ color:#6d716c !important; }
+/* The map's own footer (tile attribution): small and unobtrusive at
+   the map's bottom edge. It is a custom div, not Leaflet's control:
+   Leaflet's control lives inside the map element and would rotate
+   away with the map when the bearing changes. The map layer is
+   unscaled, so a fixed pixel size would stay native while every
+   dashboard label shrinks with the fit — on the phone it read as
+   oversized. fit() therefore publishes the dashboard scale as
+   --attr-scale on the map layer and this footer scales with the
+   dashboard (7px floor so the credit stays legible). */
+#mapAttr{ position:absolute; right:0; bottom:0; z-index:2; pointer-events:none;
+  background:rgba(14,14,16,.5); color:#6d716c;
+  font-size:max(7px, calc(12px * var(--attr-scale, 1))); line-height:1.5; padding:0 6px; }
 /* Map load status / retry chip (shown only while loading or after a
    failure). Lives in the stage, above the media card — inside the map
    layer it painted underneath the stage chrome and got covered. */
@@ -162,8 +186,8 @@ body.rail-labels .rail .rail-more{ justify-content:flex-start; padding:9px 14px;
 body.rail-labels .rail .rail-more span{ display:block; }
 body.rail-labels .rail .rail-test{ justify-content:flex-start; padding:9px 14px; }
 /* Floating elements shift with rail mode */
-#searchPill, #maneuverCard, #mediaPill, #searchResults{ left:160px; }
-body.rail-labels #searchPill, body.rail-labels #maneuverCard, body.rail-labels #mediaPill, body.rail-labels #searchResults{ left:324px; }
+#searchPill, #maneuverCard, #mediaPill, #searchResults, #placesPanel, #stopsPanel{ left:160px; }
+body.rail-labels #searchPill, body.rail-labels #maneuverCard, body.rail-labels #mediaPill, body.rail-labels #searchResults, body.rail-labels #placesPanel, body.rail-labels #stopsPanel{ left:324px; }
 .eta-chip{ left:1210px; }
 body.rail-labels .eta-chip{ left:1292px; }
 
@@ -177,12 +201,52 @@ body.rail-labels .eta-chip{ left:1292px; }
   display:flex; align-items:center; justify-content:center; flex:none; }
 /* Search results (Nominatim) */
 #searchResults{ position:absolute; top:122px; width:640px; z-index:30; display:flex; flex-direction:column; gap:10px; }
-#searchResults button{ text-align:left; background:rgba(26,26,28,.96); border:1px solid var(--line);
+#searchResults .sr-row{ display:flex; gap:10px; }
+#searchResults .sr-main{ flex:1; min-width:0; text-align:left; background:rgba(26,26,28,.96); border:1px solid var(--line);
   border-radius:16px; padding:16px 20px; font-size:20px; font-weight:700; line-height:1.35; color:#fff;
   box-shadow:0 14px 34px rgba(0,0,0,.45); }
-#searchResults button:hover{ background:rgba(48,48,52,.96); }
+#searchResults .sr-main:hover{ background:rgba(48,48,52,.96); }
+#searchResults .sr-save{ flex:none; width:60px; border-radius:16px; background:rgba(26,26,28,.96);
+  border:1px solid var(--line); color:var(--mut); font-size:24px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+#searchResults .sr-save.on{ color:var(--amber); }
 #searchResults .sr-status{ background:rgba(26,26,28,.9); border:1px solid var(--line); border-radius:16px;
   padding:14px 20px; font-size:19px; font-weight:600; color:var(--mut); }
+
+/* Saved places panel (Home/Work, starred, recents) — same slot as the
+   search results, shown while the search box is open and empty. */
+#placesPanel{ position:absolute; top:122px; width:640px; z-index:30; display:flex; flex-direction:column; gap:10px; }
+.pl-sec{ font-size:16px; font-weight:800; color:var(--dim); margin:2px 0 -2px; }
+.pl-row{ display:flex; gap:10px; }
+.pl-main{ flex:1; min-width:0; display:flex; align-items:center; gap:14px; text-align:left;
+  background:rgba(26,26,28,.96); border:1px solid var(--line); border-radius:16px; padding:14px 18px;
+  color:#fff; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.pl-main:hover{ background:rgba(48,48,52,.96); }
+.pl-ic{ color:var(--grn-bright); display:flex; flex:none; }
+.pl-txt{ min-width:0; display:flex; flex-direction:column; }
+.pl-name{ font-size:20px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pl-sub{ font-size:16px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pl-act{ flex:none; min-width:64px; padding:0 16px; border-radius:16px; background:rgba(255,255,255,.07);
+  border:1px solid var(--line); color:var(--mut); font-size:16px; font-weight:800; }
+.pl-act.on{ color:var(--amber); }
+
+/* Route / stops panel: the trip's stops in order, each removable. */
+#stopsPanel{ position:absolute; top:312px; width:520px; z-index:29; display:flex; flex-direction:column; gap:9px;
+  background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:20px; padding:16px 18px;
+  box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.sp-head{ font-size:16px; font-weight:800; color:var(--dim); }
+.stop-row{ display:flex; align-items:center; gap:12px; }
+.stop-dot{ width:30px; height:30px; border-radius:50%; background:#3a3b3f; color:#fff; flex:none;
+  display:flex; align-items:center; justify-content:center; font-size:15px; font-weight:800; }
+.stop-dot.dest{ background:var(--red); }
+.stop-name{ flex:1; min-width:0; font-size:19px; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.stop-x{ width:40px; height:40px; border-radius:50%; background:rgba(255,255,255,.08); color:var(--mut); font-size:15px; flex:none; }
+.sp-hint{ font-size:15px; font-weight:600; color:var(--mut); }
+
+/* Alternate-route time chip on the map (Leaflet divIcon). */
+.alt-wrap{ background:none; border:none; }
+.alt-label{ display:inline-block; background:rgba(20,20,22,.92); color:#d7dad6; border:1px solid rgba(255,255,255,.28);
+  border-radius:999px; padding:6px 13px; font-size:16px; font-weight:800; white-space:nowrap;
+  box-shadow:0 8px 20px rgba(0,0,0,.4); cursor:pointer; }
 
 /* Clock + weather pills (top-right cluster — flex row so they can never overlap) */
 .top-right{ position:absolute; right:30px; top:30px; display:flex; gap:12px; align-items:flex-start; z-index:20; }
@@ -212,6 +276,14 @@ body.rail-labels .eta-chip{ left:1292px; }
 .speed-card .unit{ font-size:24px; font-weight:600; color:var(--mut); }
 .speed-card .src{ font-size:17px; font-weight:800; letter-spacing:.08em; color:var(--grn-bright);
   background:color-mix(in srgb, var(--grn) 16%, transparent); padding:6px 12px; border-radius:8px; }
+/* Speed-limit sign (OSM maxspeed for the current road; grey NO DATA
+   state when OpenStreetMap has no limit recorded there). */
+.limit-wrap{ display:flex; flex-direction:column; align-items:center; gap:5px; flex:none; }
+.limit-sign{ width:64px; height:64px; border-radius:50%; background:#f4f5f3; color:#141416;
+  border:7px solid #d63a3a; display:flex; align-items:center; justify-content:center;
+  font-size:27px; font-weight:800; line-height:1; }
+.limit-sign.none{ background:#2a2b2e; color:#8b8f8a; border-color:#55565a; }
+.limit-lbl{ font-size:12px; font-weight:800; letter-spacing:.09em; color:var(--dim); }
 
 /* Map controls — zoom, centre on current location, basemap mode.
    In the scaled stage (not Leaflet controls) so they align with the
@@ -221,9 +293,31 @@ body.rail-labels .eta-chip{ left:1292px; }
 .mc-zoom button{ width:64px; height:60px; display:flex; align-items:center; justify-content:center; color:#fff; font-size:30px; font-weight:700; line-height:1; }
 .mc-zoom button + button{ border-top:1px solid var(--line-soft); }
 .mc-zoom button.mc-center{ color:var(--grn-bright); }
-.mc-modes{ display:flex; background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px; padding:5px; gap:4px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
-.mc-modes button{ padding:11px 20px; border-radius:999px; font-size:18px; font-weight:700; color:var(--mut); white-space:nowrap; }
-.mc-modes button.on{ background:var(--grn); color:var(--on-accent); }
+/* Basemap mode is a drop-down: a pill button showing the current
+   mode, opening a small menu of the three modes. */
+.mc-dd{ position:relative; }
+.mc-dd-btn{ display:flex; align-items:center; gap:12px; min-width:196px; justify-content:space-between;
+  background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px; padding:14px 20px;
+  font-size:18px; font-weight:700; color:#fff; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.mc-dd-chev{ display:flex; color:var(--mut); transition:transform .25s ease; }
+.mc-dd-btn[aria-expanded="true"] .mc-dd-chev{ transform:rotate(180deg); }
+.mc-dd-menu{ position:absolute; right:0; top:calc(100% + 8px); z-index:40; min-width:216px;
+  display:flex; flex-direction:column; gap:2px; padding:6px;
+  background:rgba(26,26,28,.97); border:1px solid var(--line); border-radius:18px;
+  box-shadow:0 18px 44px rgba(0,0,0,.55); }
+.mc-dd-menu button{ display:flex; align-items:center; justify-content:space-between; gap:14px;
+  padding:13px 16px; border-radius:12px; font-size:18px; font-weight:700; color:var(--mut);
+  text-align:left; white-space:nowrap; }
+.mc-dd-menu button .mc-check{ visibility:hidden; color:var(--grn-bright); font-weight:800; }
+.mc-dd-menu button.on{ background:color-mix(in srgb, var(--grn) 22%, transparent); color:#fff; }
+.mc-dd-menu button.on .mc-check{ visibility:visible; }
+/* Rotate row: step the bearing either way, compass resets to north.
+   The needle turns with the bearing so it always points at map north. */
+.mc-rotate{ display:flex; background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px; padding:5px; gap:4px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.mc-rotate button{ width:56px; height:52px; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff; }
+.mc-rotate button#mcCompass{ color:var(--grn-bright); }
+.mc-needle{ display:flex; transition:transform .35s ease; }
+@media (prefers-reduced-motion: reduce){ .mc-needle{ transition:none; } .mc-dd-chev{ transition:none; } }
 
 /* ETA chip */
 .eta-chip{ position:absolute; transform:translateX(-50%); bottom:30px; padding:16px 28px; z-index:19;
@@ -336,11 +430,14 @@ body.rail-labels .test-panel{ left:324px; }
           <rect x="1300" y="90" width="340" height="200" fill="#1e2a23"/>
           <g stroke="#26272a" stroke-width="17"><path d="M0 300 H1920 M0 480 H1920 M0 760 H1920 M420 0 V960 M900 0 V960 M1420 0 V960"/></g>
           <g stroke="#2e2f33" stroke-width="30"><path d="M0 380 H1920 M700 0 V960"/></g>
-          <path d="M620 700 L900 560 L1250 420 L1620 300" fill="none" stroke="var(--grn)" stroke-width="13" stroke-linecap="round"/>
+          <path d="M620 700 L900 560 L1250 420 L1620 300" fill="none" stroke="var(--grn)" stroke-width="9" stroke-linecap="round"/>
           <circle cx="620" cy="700" r="21" fill="var(--grn)" stroke="#0c2e25" stroke-width="9"/>
           <circle cx="1620" cy="300" r="17" fill="#e5484d"/>
         </svg>
         <div id="map" aria-label="Map of Phnom Penh"></div>
+        <!-- Tile credit: outside the rotating map element so it stays
+             small at the map's bottom edge at any bearing. -->
+        <div id="mapAttr">© Esri, HERE, Garmin, Maxar, Earthstar Geographics, OpenStreetMap contributors</div>
 </div>
 
 <div class="stage-wrap" id="stageWrap">
@@ -364,6 +461,8 @@ body.rail-labels .test-panel{ left:324px; }
         <button class="go" id="searchGo" type="button" aria-label="Search"></button>
       </div>
       <div id="searchResults" hidden></div>
+      <div id="placesPanel" hidden></div>
+      <div id="stopsPanel" hidden></div>
 
       <!-- Clock + weather pills -->
       <div class="top-right">
@@ -384,19 +483,30 @@ body.rail-labels .test-panel{ left:324px; }
       </button>
 
       <!-- Speed card -->
-      <div class="speed-card"><span class="num" id="speedNum">--</span><span class="unit">km/h</span><span class="src">GPS</span></div>
+      <div class="speed-card"><span class="limit-wrap"><span class="limit-sign none" id="limitSign"><span id="limitNum">–</span></span><span class="limit-lbl" id="limitLbl">NO DATA</span></span><span class="num" id="speedNum">--</span><span class="unit">km/h</span><span class="src">GPS</span></div>
 
-      <!-- Map controls: basemap mode, zoom, centre on current location -->
+      <!-- Map controls: basemap-mode drop-down, zoom, centre on
+           current location, and rotation (compass resets to north) -->
       <div class="map-controls" aria-label="Map controls">
-        <div class="mc-modes" role="group" aria-label="Map mode">
-          <button type="button" data-map-mode="road">Road</button>
-          <button type="button" data-map-mode="sat">Satellite</button>
-          <button type="button" data-map-mode="both" class="on">Both</button>
+        <div class="mc-dd">
+          <button type="button" class="mc-dd-btn" id="mcModeBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Map mode">
+            <span id="mcModeLbl">Both</span><span class="mc-dd-chev" id="mcModeChev"></span>
+          </button>
+          <div class="mc-dd-menu" id="mcModeMenu" role="listbox" aria-label="Map mode" hidden>
+            <button type="button" data-map-mode="road" role="option" aria-selected="false">Road<span class="mc-check">✓</span></button>
+            <button type="button" data-map-mode="sat" role="option" aria-selected="false">Satellite<span class="mc-check">✓</span></button>
+            <button type="button" data-map-mode="both" role="option" aria-selected="true" class="on">Both<span class="mc-check">✓</span></button>
+          </div>
         </div>
         <div class="mc-zoom">
           <button type="button" id="mcZoomIn" aria-label="Zoom in">+</button>
           <button type="button" id="mcZoomOut" aria-label="Zoom out">−</button>
           <button type="button" id="mcCenter" class="mc-center" aria-label="Centre on current location"></button>
+        </div>
+        <div class="mc-rotate" role="group" aria-label="Rotate map">
+          <button type="button" id="mcRotL" aria-label="Rotate map 15 degrees counter-clockwise"></button>
+          <button type="button" id="mcCompass" aria-label="Map is north up"><span class="mc-needle" id="mcNeedle"></span></button>
+          <button type="button" id="mcRotR" aria-label="Rotate map 15 degrees clockwise"></button>
         </div>
       </div>
 
@@ -684,11 +794,19 @@ body.rail-labels .test-panel{ left:324px; }
     play:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
     pause:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>',
     target:'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+    rotL:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 109-9 9.7 9.7 0 00-6.7 2.7L3 8"/><path d="M3 3v5h5"/></svg>',
+    rotR:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 11-9-9c2.5 0 4.9 1 6.7 2.7L21 8"/><path d="M21 3v5h-5"/></svg>',
+    needle:'<svg width="26" height="26" viewBox="0 0 24 24"><path d="M12 2.5l4.2 9.5L12 9.8 7.8 12z" fill="#e5484d"/><path d="M12 21.5L7.8 12l4.2 2.2L16.2 12z" fill="rgba(255,255,255,.55)"/><circle cx="12" cy="12" r="1.6" fill="#fff"/></svg>',
+    work:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V6a2 2 0 012-2h2a2 2 0 012 2v1.5M3 12.5h18"/></svg>',
+    pin:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1114 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
     grip:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/></svg>',
     chevD:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>'
   };
   $('searchMag').innerHTML=IC.search; $('searchGo').innerHTML=IC.arrow;
   $('mcCenter').innerHTML=IC.target;
+  $('mcModeChev').innerHTML=IC.chevD;
+  $('mcRotL').innerHTML=IC.rotL; $('mcRotR').innerHTML=IC.rotR;
+  $('mcNeedle').innerHTML=IC.needle;
   $('railHint').innerHTML=IC.chevD+'<span>Scroll</span>';
   $('turnIcon').innerHTML=IC.turn; $('wxIcon').innerHTML=IC.wx;
   $('pillPrev').innerHTML=IC.prev; $('pillNext').innerHTML=IC.next;
@@ -1019,9 +1137,47 @@ body.rail-labels .test-panel{ left:324px; }
     var loc=PhoneBridge.getLocation();
     $('speedNum').textContent=(loc.speedKmh>=0)? String(Math.round(loc.speedKmh)) : '--';
   }
-  renderPhoneStatus(); renderSpeed();
+  /* Speed limit for the current road, from OpenStreetMap's maxspeed
+     tag via Overpass. Refetched only when the phone has moved ~150 m
+     or a minute has passed. Roads OSM has no maxspeed for — and any
+     lookup failure — keep the NO DATA sign rather than a guess. */
+  var limitState={ value:null, lat:0, lng:0, fetchedAt:0 };
+  function renderSpeedLimit(){
+    var sign=$('limitSign');
+    if(limitState.value){
+      sign.classList.remove('none');
+      $('limitNum').textContent=String(limitState.value);
+      $('limitLbl').textContent='LIMIT';
+    } else {
+      sign.classList.add('none');
+      $('limitNum').textContent='–';
+      $('limitLbl').textContent='NO DATA';
+    }
+  }
+  function maybeFetchLimit(){
+    var loc=PhoneBridge.getLocation();
+    if(!loc.lat || !loc.lng) return;
+    var moved=Math.abs(loc.lat-limitState.lat)+Math.abs(loc.lng-limitState.lng) > 0.0014;
+    if(!moved && Date.now()-limitState.fetchedAt < 60000) return;
+    limitState.lat=loc.lat; limitState.lng=loc.lng; limitState.fetchedAt=Date.now();
+    if(typeof fetch !== 'function') return;
+    var q='[out:json][timeout:8];way(around:60,'+loc.lat+','+loc.lng+')[maxspeed];out tags 1;';
+    fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q))
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var v=null;
+        if(d && d.elements && d.elements.length){
+          var ms=d.elements[0].tags && d.elements[0].tags.maxspeed;
+          if(ms){ var m=String(ms).match(/(\d+)/); if(m) v=parseInt(m[1], 10); }
+        }
+        limitState.value=v;
+        renderSpeedLimit();
+      })
+      .catch(function(){ limitState.value=null; renderSpeedLimit(); });
+  }
+  renderPhoneStatus(); renderSpeed(); renderSpeedLimit();
   setInterval(function(){ renderPhoneStatus(); renderSpeed(); }, 3000);
-  setInterval(function(){ renderSpeed(); }, 1000);
+  setInterval(function(){ renderSpeed(); maybeFetchLimit(); }, 1000);
 
   /* ---------- Media rectangle — reads the phone media session via PhoneBridge ---------- */
   function renderMediaFromBridge(){
@@ -1086,8 +1242,12 @@ body.rail-labels .test-panel{ left:324px; }
   var HOME_LATLNG=[11.55, 104.92];
   var map=null, mapReady=false, routeGroup=null, routeMainLine=null;
   var locGroup=null, locMarker=null, locHalo=null;
-  var roadBase=null, roadRef=null, satBase=null, satRoads=null;
+  var roadBase=null, roadRef=null, satBase=null, satRoads=null, placesRef=null;
   var mapMode='both'; /* Both is the default view (Naomi's pick) */
+  var MAP_MODE_NAMES={ road:'Road', sat:'Satellite', both:'Both' };
+  var bearing=0; /* map rotation, degrees clockwise from north-up;
+     declared here because initMap() runs before the rotation
+     section below and already syncs handlers from it */
   function accentColor(){
     var v=getComputedStyle(document.documentElement).getPropertyValue('--grn').trim();
     return v || '#2fbf9a';
@@ -1097,16 +1257,22 @@ body.rail-labels .test-panel{ left:324px; }
     if(locMarker){ try { locMarker.setStyle({ fillColor:accentColor() }); } catch(e){} }
     if(locHalo){ try { locHalo.setStyle({ fillColor:accentColor() }); } catch(e){} }
   }
-  /* Basemap modes: Road (dark streets + labels), Satellite (imagery),
-     Both (imagery + road overlay + labels). */
+  /* Basemap modes: Road (dark streets + labels), Satellite (imagery
+     only), Both (imagery + road overlay + registered-place labels —
+     the Esri World Reference Overlay, drawn for use over imagery,
+     carries the city, neighbourhood and place names the way Google
+     Maps labels its satellite view). */
   function setBasemap(mode){
-    if(['road','sat','both'].indexOf(mode)<0) mode='road';
+    if(['road','sat','both'].indexOf(mode)<0) mode='both';
     mapMode=mode;
     Array.prototype.forEach.call(document.querySelectorAll('[data-map-mode]'), function(b){
-      b.classList.toggle('on', b.getAttribute('data-map-mode')===mode);
+      var on=b.getAttribute('data-map-mode')===mode;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
     });
+    var lbl=$('mcModeLbl'); if(lbl) lbl.textContent=MAP_MODE_NAMES[mode];
     if(!map) return;
-    [roadBase, roadRef, satBase, satRoads].forEach(function(l){ if(l && map.hasLayer(l)) map.removeLayer(l); });
+    [roadBase, roadRef, satBase, satRoads, placesRef].forEach(function(l){ if(l && map.hasLayer(l)) map.removeLayer(l); });
     if(mode==='road'){
       if(roadBase) roadBase.addTo(map);
       if(roadRef) roadRef.addTo(map);
@@ -1115,7 +1281,7 @@ body.rail-labels .test-panel{ left:324px; }
     } else {
       if(satBase) satBase.addTo(map);
       if(satRoads) satRoads.addTo(map);
-      if(roadRef) roadRef.addTo(map);
+      if(placesRef) placesRef.addTo(map);
     }
   }
   /* Current location: from the phone bridge (GPS), home point as fallback. */
@@ -1163,7 +1329,7 @@ body.rail-labels .test-panel{ left:324px; }
   function initMap(){
     setMapStatus('loading');
     if(typeof L==='undefined'){ setMapStatus('failed'); return; }
-    if(map){ try { map.remove(); } catch(e){} map=null; routeGroup=null; routeMainLine=null; locGroup=null; locMarker=null; locHalo=null; }
+    if(map){ try { map.remove(); } catch(e){} map=null; routeGroup=null; routeMainLine=null; locGroup=null; locMarker=null; locHalo=null; placesRef=null; }
     mapReady=false;
     var tilesLoaded=0, tileErrors=0;
     function markLive(){
@@ -1200,18 +1366,22 @@ body.rail-labels .test-panel{ left:324px; }
       { maxZoom:18, attribution:'© Esri, Maxar, Earthstar Geographics' }));
     satRoads=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
       { maxZoom:18 });
+    /* Registered places over imagery: boundaries + city/place labels
+       designed to sit on satellite tiles (Both mode). */
+    placesRef=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Reference_Overlay/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom:18 });
       /* Start zoomed out to a city overview (z11, was z13): at
          street-level zoom the labels baked into the tiles read
          oversized next to the scaled dashboard chrome. Zooming in
-         stays one tap away on the map controls. */
-      map=L.map('map', { zoomControl:false, attributionControl:true })
+         stays one tap away on the map controls. Attribution is the
+         custom #mapAttr div, not Leaflet's control, so the credit
+         stays put at the map's bottom edge when the map rotates. */
+      map=L.map('map', { zoomControl:false, attributionControl:false })
         .setView(HOME_LATLNG, 11);
-      /* Drop the "Leaflet" prefix link: at phone size it lands under
-         the media card and can't be tapped; the Esri credit stays. */
-      if(map.attributionControl) map.attributionControl.setPrefix(false);
       routeGroup=L.layerGroup().addTo(map);
       locGroup=L.layerGroup().addTo(map);
       setBasemap(mapMode);
+      syncBearingHandlers();
       updateLocMarker();
     } catch(e){ setMapStatus('failed'); return; }
     clearTimeout(mapLoadTimer);
@@ -1224,38 +1394,194 @@ body.rail-labels .test-panel{ left:324px; }
     clearTimeout(mapResizeTimer);
     mapResizeTimer=setTimeout(function(){ if(map){ try { map.invalidateSize(); } catch(e){} } }, 150);
   });
-  function drawRoute(geometry, destLL){
+  function routeLatLngs(rt){
+    return ((rt && rt.geometry && rt.geometry.coordinates) || []).map(function(c){ return [c[1], c[0]]; });
+  }
+  /* Route rendering: the chosen route in the slim accent style
+     (soft dark casing under a 5px line — the earlier 15/8 weights
+     read as too bold next to the tile labels), the OSRM alternates
+     in grey underneath with a time-delta chip at their midpoint.
+     Tapping a grey line or its chip promotes that alternate to the
+     route (selectRoute). Stop markers sit along the way. */
+  function renderRouteLines(fitView){
     if(!mapReady || !map || !routeGroup) return;
-    var coords=(geometry && geometry.coordinates) || [];
-    var latlngs=coords.map(function(c){ return [c[1], c[0]]; });
     routeGroup.clearLayers();
-    if(latlngs.length){
-      L.polyline(latlngs, { color:'#0b0b0c', weight:15, opacity:.55,
+    routeMainLine=null;
+    if(!routesData.length || !navDest) return;
+    var active=routesData[activeRouteIdx];
+    routesData.forEach(function(rt, i){
+      if(i===activeRouteIdx) return;
+      var lls=routeLatLngs(rt);
+      if(lls.length<2) return;
+      var line=L.polyline(lls, { color:'#c3c7c2', weight:4, opacity:.7,
         lineCap:'round', lineJoin:'round' }).addTo(routeGroup);
-      routeMainLine=L.polyline(latlngs, { color:accentColor(), weight:8,
+      line.on('click', function(){ selectRoute(i); });
+      var delta=Math.round((rt.duration-active.duration)/60);
+      var txt=delta>0 ? '+'+delta+' min' : (delta<0 ? delta+' min' : 'Same time');
+      var chip=L.marker(lls[Math.floor(lls.length/2)], {
+        icon:L.divIcon({ className:'alt-wrap', html:'<span class="alt-label">'+txt+'</span>', iconSize:null }),
+        keyboard:false }).addTo(routeGroup);
+      chip.on('click', function(){ selectRoute(i); });
+    });
+    var lls=routeLatLngs(active);
+    if(lls.length){
+      L.polyline(lls, { color:'#0b0b0c', weight:10, opacity:.5,
         lineCap:'round', lineJoin:'round' }).addTo(routeGroup);
-    } else { routeMainLine=null; }
-    destMarker([destLL[1], destLL[0]]).addTo(routeGroup);
-    if(latlngs.length){
-      map.flyToBounds(L.latLngBounds(latlngs), {
+      routeMainLine=L.polyline(lls, { color:accentColor(), weight:5,
+        lineCap:'round', lineJoin:'round' }).addTo(routeGroup);
+    }
+    stops.forEach(function(s){
+      L.circleMarker([s.lat, s.lng], { radius:9, color:'#ffffff', weight:3,
+        fillColor:'#5b5e5c', fillOpacity:1 }).addTo(routeGroup);
+    });
+    destMarker([navDest.lat, navDest.lng]).addTo(routeGroup);
+    if(fitView && lls.length){
+      map.flyToBounds(L.latLngBounds(lls), {
         paddingTopLeft:[190, 130], paddingBottomRight:[70, 230], duration:0.9 });
     }
+  }
+  function selectRoute(i){
+    if(i===activeRouteIdx || !routesData[i]) return;
+    activeRouteIdx=i;
+    applyRouteSelection(false);
   }
   function clearRouteLine(){
     if(mapReady && map && routeGroup){ routeGroup.clearLayers(); routeMainLine=null; }
   }
   initMap();
 
-  /* ---------- Map controls: zoom / centre / basemap mode ---------- */
+  /* ---------- Map controls: zoom / centre / basemap drop-down ---------- */
   $('mcZoomIn').addEventListener('click', function(){ if(map) map.zoomIn(); });
   $('mcZoomOut').addEventListener('click', function(){ if(map) map.zoomOut(); });
   $('mcCenter').addEventListener('click', function(){ centerOnLocation(); });
   Array.prototype.forEach.call(document.querySelectorAll('[data-map-mode]'), function(b){
-    b.addEventListener('click', function(){ setBasemap(b.getAttribute('data-map-mode')); });
+    b.addEventListener('click', function(){ setBasemap(b.getAttribute('data-map-mode')); closeModeMenu(); });
   });
+  /* Drop-down open/close: the button toggles it, picking a mode or
+     tapping anywhere outside closes it. */
+  var modeMenu=$('mcModeMenu'), modeBtn=$('mcModeBtn');
+  function closeModeMenu(){
+    if(modeMenu.hidden) return;
+    modeMenu.hidden=true;
+    modeBtn.setAttribute('aria-expanded','false');
+  }
+  modeBtn.addEventListener('click', function(e){
+    e.stopPropagation();
+    var open=modeMenu.hidden;
+    modeMenu.hidden=!open;
+    modeBtn.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('click', function(e){
+    if(modeMenu.hidden) return;
+    if(e.target && e.target.closest && e.target.closest('.mc-dd')) return;
+    closeModeMenu();
+  });
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeModeMenu(); });
+
+  /* ---------- Map rotation (Google-Maps style) ----------
+     Leaflet has no bearing support, so rotation is a CSS transform
+     on the map element itself (see the #map CSS note: the element is
+     an oversized centred square, so no bearing uncovers a corner).
+     The compass needle turns with the bearing so it always points at
+     map north; tapping the compass resets to north-up.
+     While bearing ≠ 0, Leaflet's own pointer handlers are disabled:
+     they compute positions from the element's axis-aligned bounding
+     box, which rotation invalidates (drag would slide diagonally,
+     pinch/scroll zoom would centre on the wrong point). Dragging is
+     replaced by the handler below, which rotates each screen-space
+     delta back into map space so the map still follows the finger
+     exactly; zoom stays available on the +/− buttons, which zoom
+     around the centre and are exact at any bearing. At bearing 0 the
+     stock handlers come back untouched. */
+  function setBearing(deg){
+    bearing=((deg%360)+360)%360;
+    $('map').style.transform='translate(-50%,-50%) rotate('+bearing+'deg)';
+    var needle=$('mcNeedle'); if(needle) needle.style.transform='rotate('+bearing+'deg)';
+    var compass=$('mcCompass');
+    if(compass) compass.setAttribute('aria-label', bearing===0
+      ? 'Map is north up'
+      : 'Map rotated '+Math.round(bearing)+' degrees — tap to reset to north');
+    syncBearingHandlers();
+  }
+  function syncBearingHandlers(){
+    if(!map) return;
+    var rot=bearing!==0;
+    try {
+      if(rot){
+        map.dragging.disable(); map.touchZoom.disable();
+        map.doubleClickZoom.disable(); map.scrollWheelZoom.disable();
+      } else {
+        map.dragging.enable(); map.touchZoom.enable();
+        map.doubleClickZoom.enable(); map.scrollWheelZoom.enable();
+      }
+    } catch(e){}
+  }
+  $('mcRotL').addEventListener('click', function(){ setBearing(bearing-15); });
+  $('mcRotR').addEventListener('click', function(){ setBearing(bearing+15); });
+  $('mcCompass').addEventListener('click', function(){ setBearing(0); });
+  /* Finger-follow drag while rotated (window listeners, the same
+     pattern as the menu-order drag, so the drag always ends). */
+  var rotDrag=null;
+  $('map').addEventListener('pointerdown', function(e){
+    if(!map || bearing===0) return;
+    if(e.button!==undefined && e.button>0) return;
+    rotDrag={ id:e.pointerId, x:e.clientX, y:e.clientY };
+  });
+  window.addEventListener('pointermove', function(e){
+    if(!rotDrag || !map) return;
+    if(rotDrag.id!==undefined && e.pointerId!==undefined && e.pointerId!==rotDrag.id) return;
+    var dx=e.clientX-rotDrag.x, dy=e.clientY-rotDrag.y;
+    rotDrag.x=e.clientX; rotDrag.y=e.clientY;
+    if(!dx && !dy) return;
+    var rad=bearing*Math.PI/180, cos=Math.cos(rad), sin=Math.sin(rad);
+    var lx=dx*cos + dy*sin, ly=-dx*sin + dy*cos;
+    map.panBy([-lx, -ly], { animate:false });
+  });
+  function endRotDrag(){ rotDrag=null; }
+  window.addEventListener('pointerup', endRotDrag);
+  window.addEventListener('pointercancel', endRotDrag);
 
   /* ---------- Search pill → Nominatim → OSRM route ---------- */
-  var routeActive=false, navDest=null;
+  var routeActive=false, navDest=null, stops=[], routesData=[], activeRouteIdx=0;
+
+  /* ---------- Saved places, Home/Work, recents (local storage) ----------
+     Kept on this device only, as picked for this test build: Home and
+     Work, starred places, and the last few routed destinations.
+     Every access is guarded — if storage is unavailable (private
+     mode, blocked), the panel still works for the session. */
+  var PLACES_KEY='nightmap.places.v1';
+  var places={ home:null, work:null, saved:[], recents:[] };
+  var pendingSet=null; /* 'home' | 'work' while a Set tap waits for a search pick */
+  function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function loadPlaces(){
+    try {
+      var raw=localStorage.getItem(PLACES_KEY);
+      if(!raw) return;
+      var p=JSON.parse(raw);
+      if(!p) return;
+      places.home=p.home||null; places.work=p.work||null;
+      places.saved=Array.isArray(p.saved)? p.saved : [];
+      places.recents=Array.isArray(p.recents)? p.recents : [];
+    } catch(e){}
+  }
+  function savePlaces(){ try { localStorage.setItem(PLACES_KEY, JSON.stringify(places)); } catch(e){} }
+  function samePlace(a, b){ return !!a && !!b && Math.abs(a.lat-b.lat)<0.0005 && Math.abs(a.lng-b.lng)<0.0005; }
+  function isSaved(p){ return places.saved.some(function(s){ return samePlace(s, p); }); }
+  function toggleSaved(p){
+    var found=-1;
+    places.saved.forEach(function(s, i){ if(found<0 && samePlace(s, p)) found=i; });
+    if(found>=0) places.saved.splice(found, 1);
+    else places.saved.unshift({ name:p.name, lat:p.lat, lng:p.lng });
+    savePlaces();
+    return found<0;
+  }
+  function addRecent(p){
+    places.recents=places.recents.filter(function(r){ return !samePlace(r, p); });
+    places.recents.unshift({ name:p.name, lat:p.lat, lng:p.lng });
+    if(places.recents.length>6) places.recents.length=6;
+    savePlaces();
+  }
+  loadPlaces();
   function setRouteUI(dest, distHtml, actionText, roadText, etaText, modifier){
     routeActive=true;
     $('maneuverCard').hidden=false;
@@ -1268,28 +1594,114 @@ body.rail-labels .test-panel{ left:324px; }
     $('searchLbl').textContent=dest;
   }
   function clearRoute(){
-    routeActive=false; navDest=null;
+    routeActive=false; navDest=null; stops=[]; routesData=[]; activeRouteIdx=0;
     $('maneuverCard').hidden=true;
     $('etaChip').hidden=true;
     $('etaTxt').textContent='';
     $('searchLbl').textContent='Where to?';
+    renderStopsPanel();
     clearRouteLine();
   }
   $('searchPill').addEventListener('click', function(){
     var input=$('searchInput'), lbl=$('searchLbl'), mag=$('searchMag');
-    if(input.hidden){ lbl.hidden=true; mag.hidden=true; input.hidden=false; input.focus(); }
+    if(input.hidden){ lbl.hidden=true; mag.hidden=true; input.hidden=false; input.focus(); showPlaces(); }
   });
   $('searchInput').addEventListener('click', function(e){ e.stopPropagation(); });
   function submitSearch(){
     var v=$('searchInput').value.trim();
     $('searchInput').hidden=true; $('searchLbl').hidden=false; $('searchMag').hidden=false;
+    hidePlaces();
     if(!v){ if(!routeActive) $('searchLbl').textContent='Where to?'; return; }
     navSearch(v);
   }
   $('searchGo').addEventListener('click', function(e){ e.stopPropagation(); submitSearch(); });
   $('searchInput').addEventListener('keydown', function(e){
     if(e.key==='Enter'){ submitSearch(); }
-    if(e.key==='Escape'){ $('searchInput').hidden=true; $('searchLbl').hidden=false; $('searchMag').hidden=false; }
+    if(e.key==='Escape'){ $('searchInput').hidden=true; $('searchLbl').hidden=false; $('searchMag').hidden=false; hidePlaces(); }
+  });
+
+  /* ---------- Places panel + stops panel ---------- */
+  function plMainRow(kind, idx, icon, title, sub, actHtml){
+    return '<div class="pl-row">'
+      +'<button type="button" class="pl-main" data-pl="'+kind+'" data-idx="'+idx+'" data-act="go">'
+      +'<span class="pl-ic">'+icon+'</span>'
+      +'<span class="pl-txt"><span class="pl-name">'+esc(title)+'</span>'
+      +(sub? '<span class="pl-sub">'+esc(sub)+'</span>' : '')
+      +'</span></button>'+actHtml+'</div>';
+  }
+  function renderPlaces(){
+    var html='';
+    html+='<div class="pl-sec">Home &amp; work</div>';
+    html+=plMainRow('home', -1, IC.home, 'Home', places.home? places.home.name : 'Not set',
+      '<button type="button" class="pl-act" data-pl="home" data-idx="-1" data-act="set">Set</button>');
+    html+=plMainRow('work', -1, IC.work, 'Work', places.work? places.work.name : 'Not set',
+      '<button type="button" class="pl-act" data-pl="work" data-idx="-1" data-act="set">Set</button>');
+    if(places.saved.length){
+      html+='<div class="pl-sec">Saved</div>';
+      places.saved.forEach(function(p, i){
+        html+=plMainRow('saved', i, IC.pin, p.name, '',
+          '<button type="button" class="pl-act" data-pl="saved" data-idx="'+i+'" data-act="unsave" aria-label="Remove saved place">✕</button>');
+      });
+    }
+    if(places.recents.length){
+      html+='<div class="pl-sec">Recent</div>';
+      places.recents.forEach(function(p, i){
+        html+=plMainRow('recent', i, IC.nav, p.name, '',
+          '<button type="button" class="pl-act'+(isSaved(p)?' on':'')+'" data-pl="recent" data-idx="'+i+'" data-act="save" aria-label="Save this place">★</button>');
+      });
+    }
+    $('placesPanel').innerHTML=html;
+  }
+  function showPlaces(){ renderPlaces(); $('placesPanel').hidden=false; }
+  function hidePlaces(){ $('placesPanel').hidden=true; }
+  function beginSetPlace(kind){
+    pendingSet=kind;
+    toast('Search for your '+kind+' address, then tap the place');
+    var input=$('searchInput');
+    if(input.hidden) $('searchPill').click();
+    input.focus();
+  }
+  $('placesPanel').addEventListener('click', function(e){
+    var btn=(e.target && e.target.closest) ? e.target.closest('[data-pl]') : null;
+    if(!btn) return;
+    var kind=btn.getAttribute('data-pl'), act=btn.getAttribute('data-act');
+    var idx=parseInt(btn.getAttribute('data-idx')||'-1', 10);
+    var p=null;
+    if(kind==='home') p=places.home;
+    else if(kind==='work') p=places.work;
+    else if(kind==='saved') p=places.saved[idx];
+    else if(kind==='recent') p=places.recents[idx];
+    if(act==='set'){ beginSetPlace(kind); return; }
+    if(act==='unsave'){ places.saved.splice(idx, 1); savePlaces(); renderPlaces(); return; }
+    if(act==='save' && p){ toggleSaved(p); renderPlaces(); return; }
+    if(act==='go'){
+      if(!p){ beginSetPlace(kind); return; } /* unset Home/Work row = start Set */
+      hidePlaces();
+      $('searchResults').hidden=true;
+      navRouteTo(p.lat, p.lng, p.name);
+    }
+  });
+  function renderStopsPanel(){
+    var panel=$('stopsPanel');
+    if(!routeActive || !navDest){ panel.hidden=true; panel.innerHTML=''; return; }
+    var html='<div class="sp-head">Your route</div>';
+    stops.forEach(function(s, i){
+      html+='<div class="stop-row"><span class="stop-dot">'+(i+1)+'</span><span class="stop-name">'+esc(s.name)+'</span>'
+        +'<button type="button" class="stop-x" data-rm-stop="'+i+'" aria-label="Remove stop">✕</button></div>';
+    });
+    html+='<div class="stop-row"><span class="stop-dot dest"></span><span class="stop-name">'+esc(navDest.name)+'</span>'
+      +'<button type="button" class="stop-x" data-rm-dest="1" aria-label="End route">✕</button></div>';
+    html+='<div class="sp-hint">Search a place to add it as a stop.</div>';
+    panel.innerHTML=html;
+    panel.hidden=false;
+  }
+  $('stopsPanel').addEventListener('click', function(e){
+    var btn=(e.target && e.target.closest) ? e.target.closest('[data-rm-stop],[data-rm-dest]') : null;
+    if(!btn) return;
+    if(btn.hasAttribute('data-rm-dest')){ clearRoute(); toast('Route cleared'); return; }
+    var removed=stops.splice(parseInt(btn.getAttribute('data-rm-stop'), 10), 1)[0];
+    if(removed) toast('Stop removed: '+removed.name);
+    routeToAll();
   });
   $('maneuverCard').addEventListener('click', function(){ /* Navigation screen is a later build. */ });
   function navSearch(q){
@@ -1306,15 +1718,34 @@ body.rail-labels .test-panel{ left:324px; }
         }
         var html='';
         results.forEach(function(r){
-          html+='<button type="button" data-lat="'+r.lat+'" data-lon="'+r.lon+'">'+String(r.display_name).replace(/</g,'&lt;')+'</button>';
+          var nm=String(r.display_name).split(',')[0];
+          var sv=isSaved({ lat:parseFloat(r.lat), lng:parseFloat(r.lon) });
+          html+='<div class="sr-row"><button type="button" class="sr-main" data-lat="'+r.lat+'" data-lon="'+r.lon+'" data-name="'+esc(nm)+'">'+esc(String(r.display_name))+'</button>'
+            +'<button type="button" class="sr-save'+(sv?' on':'')+'" data-save-lat="'+r.lat+'" data-save-lon="'+r.lon+'" data-save-name="'+esc(nm)+'" aria-label="Save this place">'+(sv?'★':'☆')+'</button></div>';
         });
         box.innerHTML=html;
         Array.prototype.forEach.call(box.querySelectorAll('[data-lat]'), function(b){
           b.addEventListener('click', function(){
             box.hidden=true; box.innerHTML='';
             var rLat=parseFloat(b.getAttribute('data-lat')), rLon=parseFloat(b.getAttribute('data-lon'));
-            showDestPoint(rLon, rLat); /* map centres on the place at once, even if routing then fails */
-            navRouteTo(rLat, rLon, b.textContent.split(',')[0]);
+            var name=b.getAttribute('data-name')||'';
+            if(pendingSet){
+              places[pendingSet]={ name:name, lat:rLat, lng:rLon };
+              savePlaces();
+              toast((pendingSet==='home'?'Home':'Work')+' set to '+name);
+              pendingSet=null;
+              return;
+            }
+            navRouteTo(rLat, rLon, name);
+          });
+        });
+        Array.prototype.forEach.call(box.querySelectorAll('[data-save-lat]'), function(b){
+          b.addEventListener('click', function(){
+            var p={ name:b.getAttribute('data-save-name')||'',
+                    lat:parseFloat(b.getAttribute('data-save-lat')), lng:parseFloat(b.getAttribute('data-save-lon')) };
+            var nowSaved=toggleSaved(p);
+            b.classList.toggle('on', nowSaved);
+            b.textContent=nowSaved? '★' : '☆';
           });
         });
       })
@@ -1339,36 +1770,66 @@ body.rail-labels .test-panel{ left:324px; }
       default: return 'Continue';
     }
   }
-  function navRouteTo(lat, lng, name){
-    navDest=name;
+  /* Route the whole trip: current location → stops in order →
+     destination, asking OSRM for alternates as well. The chosen
+     route drives the maneuver card and ETA; the rest stay on the
+     map in grey until tapped (selectRoute) or replaced. */
+  function routeToAll(){
+    if(!navDest) return;
+    if (typeof fetch !== 'function'){ toast('Routing needs internet — check connection and try again.'); return; }
     var loc=PhoneBridge.getLocation();
     var from=(loc.lat && loc.lng) ? [loc.lng, loc.lat] : HOME_LL;
-    if (typeof fetch !== 'function'){ toast('Routing needs internet — check connection and try again.'); return; }
-    toast('Getting a route to '+name+'…');
-    fetch('https://router.project-osrm.org/route/v1/driving/'+from[0]+','+from[1]+';'+lng+','+lat+'?overview=full&geometries=geojson&steps=true')
+    var pts=[from];
+    stops.forEach(function(s){ pts.push([s.lng, s.lat]); });
+    pts.push([navDest.lng, navDest.lat]);
+    var coordStr=pts.map(function(p){ return p[0]+','+p[1]; }).join(';');
+    fetch('https://router.project-osrm.org/route/v1/driving/'+coordStr+'?overview=full&geometries=geojson&steps=true&alternatives=2')
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if(!d || !d.routes || !d.routes.length){ toast('No route to '+name); return; }
-        var rt=d.routes[0];
-        drawRoute(rt.geometry, [lng, lat]);
-        var steps=(rt.legs && rt.legs[0] && rt.legs[0].steps) || [];
-        var man;
-        if(steps.length>=2){
-          var s0=steps[0], s1=steps[1];
-          man={ dist:s0.distance||0, text:maneuverText(s1), road:(s1.name||s0.name||''), mod:(s1.maneuver&&s1.maneuver.modifier)||'' };
-        } else {
-          man={ dist:0, text:'Arrive', road:'', mod:'' };
-        }
-        setRouteUI(name,
-          fmtNavDist(man.dist).replace(' ', ' <span>')+'</span>',
-          man.text,
-          man.road ? 'onto '+man.road : '',
-          fmtNavEta(rt.duration)+' · '+fmtNavDist(rt.distance)+' · '+name,
-          man.mod);
+        if(!d || !d.routes || !d.routes.length){ toast('No route to '+navDest.name); return; }
+        routesData=d.routes; activeRouteIdx=0;
+        applyRouteSelection(true);
+        addRecent(navDest);
       })
       .catch(function(){
         toast('Route failed — check connection and try again.');
       });
+  }
+  function applyRouteSelection(fitView){
+    var rt=routesData[activeRouteIdx];
+    if(!rt || !navDest) return;
+    renderRouteLines(fitView);
+    var steps=(rt.legs && rt.legs[0] && rt.legs[0].steps) || [];
+    var man;
+    if(steps.length>=2){
+      var s0=steps[0], s1=steps[1];
+      man={ dist:s0.distance||0, text:maneuverText(s1), road:(s1.name||s0.name||''), mod:(s1.maneuver&&s1.maneuver.modifier)||'' };
+    } else {
+      man={ dist:0, text:'Arrive', road:'', mod:'' };
+    }
+    var eta=fmtNavEta(rt.duration)+' · '+fmtNavDist(rt.distance)+' · '+navDest.name;
+    if(stops.length) eta+=' · via '+stops.length+(stops.length===1 ? ' stop' : ' stops');
+    if(activeRouteIdx>0) eta+=' · alternate route';
+    setRouteUI(navDest.name,
+      fmtNavDist(man.dist).replace(' ', ' <span>')+'</span>',
+      man.text,
+      man.road ? 'onto '+man.road : '',
+      eta,
+      man.mod);
+    renderStopsPanel();
+  }
+  function navRouteTo(lat, lng, name){
+    if(routeActive && navDest){
+      /* A route is already running: a new pick joins the trip as a
+         stop before the destination rather than replacing it. */
+      stops.push({ name:name, lat:lat, lng:lng });
+      toast('Stop added: '+name);
+    } else {
+      navDest={ name:name, lat:lat, lng:lng };
+      showDestPoint(lng, lat); /* map centres on the place at once, even if routing then fails */
+      toast('Getting a route to '+name+'…');
+    }
+    routeToAll();
   }
 
   /* ---------- Test hooks (verification only) ---------- */
@@ -1377,6 +1838,13 @@ body.rail-labels .test-panel{ left:324px; }
     getMenuOrder:function(){ return menuOrder.slice(); },
     setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); },
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
+    bearingDeg:function(){ return bearing; }, setBearing:setBearing,
+    routeInfo:function(){ return { routes:routesData.length, active:activeRouteIdx,
+      stops:stops.map(function(s){ return s.name; }), dest:navDest? navDest.name : null }; },
+    selectRoute:selectRoute, navRouteTo:navRouteTo,
+    placesData:function(){ return JSON.parse(JSON.stringify(places)); },
+    showPlaces:showPlaces, toggleSaved:toggleSaved, addRecent:addRecent,
+    speedLimit:function(){ return limitState.value; },
     railHintVisible:function(){ return !$('railHint').classList.contains('off'); },
     fitInfo:function(){ return { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, vw:lastFit.vw, vh:lastFit.vh, passes:lastFit.passes, corrected:lastFit.corrected }; },
     refit:fit,

@@ -116,3 +116,28 @@
   (which left the drag stuck and the app appearing frozen on the phone);
   moves handled on window listeners with one centre-crossing swap per frame;
   drag handle enlarged 38x38 -> 56x46.
+
+## 2026-11-29 — v0.4.0 (map dropdown, rotation, places, alternates, stops, saved places, speed limit)
+
+- Map mode is now a drop-down (Road / Satellite / Both), Both still default.
+- Map rotates Google-Maps style: rotate buttons step bearing 15 deg, compass
+  needle turns with the map, tapping it resets to north; map element is an
+  oversized centred square so no bearing uncovers a corner; dragging while
+  rotated follows the finger (zoom via +/- buttons while rotated; stock
+  Leaflet gestures return at north-up).
+- Route line slimmer: 5px accent with soft 10px casing (was 8/15).
+- Both mode overlays Esri World Reference Overlay — registered place/city
+  labels drawn for imagery — on top of satellite + roads layers.
+- OSRM alternates: grey alternate routes with +N min time chips; tap a grey
+  line or chip to swap it in, maneuver card/ETA update.
+- Multi-stop: with a route running, picking another place adds it as a stop
+  (OSRM waypoints); route panel lists stops and destination, each removable,
+  re-routing on change.
+- Saved places: search shows Home/Work (set via a search pick), starred
+  places (star on any search result or recent), and last 6 destinations,
+  kept in local storage on the device (nightmap.places.v1).
+- Speed limit: speed card gains a limit sign fed by OSM maxspeed via
+  Overpass (refreshed when the phone moves ~150 m), grey NO DATA sign
+  where OSM has no limit recorded.
+- Not chased, per Naomi's decision: live traffic, Google reviews/hours,
+  incidents, voice assistant, offline tiles.
