@@ -1,0 +1,750 @@
+<!doctype html>
+<!--
+  Night Map — Home (STANDALONE TEST, not the AionLink repo file).
+  Dark map-first Home at 1920x960. Phone-only data. Home screen only.
+  Run it with any static server, or open index.html directly:
+    python3 -m http.server 8123   (then http://localhost:8123/)
+  The map is the REAL Ferrostar bundle (ferrostar-bundle.js) with the
+  CUSTOM Night Map style in ./style.json (derived from OpenFreeMap DARK,
+  same provider as the app's Liberty style) with the schematic SVG as
+  fallback. The bundle loads ./style.json, not a remote style URL.
+  The phone is FAKE: mock-bridge.js implements the exact window.AndroidBridge
+  contract from AionLink (getStatus/getMedia/getLocation/getNav, media
+  play/pause/next/prev/seek) with simulated battery/GPS/media/weather data.
+  Nothing here talks to a car. Integration into AionLink assets/carhome/
+  happens only after this standalone version is approved.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Night Map — Home (standalone test)</title>
+<style>
+:root{
+  --bg:#0c0c0e; --panel:#141416; --card:#222327; --card-2:#28292e;
+  --line:rgba(255,255,255,.09); --line-soft:rgba(255,255,255,.06);
+  --txt:#f4f5f3; --mut:#a9ada8; --dim:#787c76; --amber:#f2b04e; --red:#e5484d;
+  --radius:28px; --font:"Manrope",system-ui,-apple-system,"Segoe UI",sans-serif;
+  /* Route Green (default) */
+  --grn:#2fbf9a; --grn-bright:#3fd9ae; --grn-deep:#0b5a45; --grn-deep-2:#083f31;
+  --mint:#a9ecd6; --on-accent:#06231b;
+}
+:root[data-accent="ocean"]{ --grn:#4da3ff; --grn-bright:#82bcff; --grn-deep:#14497e; --grn-deep-2:#0d3460; --mint:#c9e2ff; --on-accent:#071e38; }
+:root[data-accent="amber"]{ --grn:#f0a832; --grn-bright:#ffc95e; --grn-deep:#7c4d08; --grn-deep-2:#5e3a05; --mint:#ffe7b3; --on-accent:#2e1d02; }
+:root[data-accent="coral"]{ --grn:#f06a7a; --grn-bright:#ff8f9d; --grn-deep:#7d2436; --grn-deep-2:#5f1a29; --mint:#ffd6dc; --on-accent:#2d0a11; }
+:root[data-accent="violet"]{ --grn:#a78bfa; --grn-bright:#c0aaff; --grn-deep:#4c2f8a; --grn-deep-2:#382267; --mint:#e2d9ff; --on-accent:#1c1038; }
+*{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+[hidden]{ display:none !important; }
+html,body{ margin:0; padding:0; }
+body{ font-family:var(--font); background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums; }
+button{ font-family:inherit; cursor:pointer; border:none; background:none; color:inherit; }
+button:active{ transform:scale(.96); }
+button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px; border-radius:8px; }
+
+/* Stage: fixed 1920x960, scaled by JS fit() */
+.stage-wrap{ position:relative; width:100%; overflow:hidden; background:var(--bg); }
+.stage{ position:absolute; top:0; left:0; width:1920px; height:960px; transform-origin:top left; }
+.dash{ position:absolute; inset:0; overflow:hidden; background:#17181a; color:var(--txt); }
+
+/* Map layer */
+.map-layer{ position:absolute; inset:0; }
+.map-layer svg.schematic{ position:absolute; inset:0; width:100%; height:100%; }
+#ferrostarMap{ position:absolute; inset:0; display:block; width:100%; height:100%; }
+#ferrostarMap canvas{ width:100%; height:100%; border:0; display:block; }
+.scrim{ position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(180deg, rgba(10,10,11,.42), transparent 26%, transparent 74%, rgba(10,10,11,.38)); }
+
+/* Floating chrome base */
+.pill{ position:absolute; display:flex; align-items:center; gap:16px; background:rgba(26,26,28,.94);
+  border:1px solid var(--line); border-radius:999px; color:#fff; z-index:20;
+  box-shadow:0 14px 34px rgba(0,0,0,.45); }
+
+/* Left rail — icons only default (108px). Labels mode: body.rail-labels */
+.rail{ position:absolute; left:26px; top:26px; bottom:26px; width:108px; padding:16px 12px;
+  display:flex; flex-direction:column; align-items:center; gap:10px; z-index:40;
+  background:rgba(22,22,24,.94); border:1px solid var(--line); border-radius:30px;
+  backdrop-filter:blur(6px); transition:width .22s ease; overflow-y:auto; scrollbar-width:none; }
+.rail::-webkit-scrollbar{ display:none; }
+.rail button{ width:100%; min-height:54px; padding:9px 0; display:flex; align-items:center; justify-content:center;
+  gap:14px; border-radius:16px; color:var(--mut); }
+.rail button .r-ic{ width:42px; height:42px; border-radius:13px; background:rgba(255,255,255,.06);
+  display:flex; align-items:center; justify-content:center; flex:none; }
+.rail button .r-name{ display:none; font-size:20px; font-weight:700; white-space:nowrap; }
+.rail button.on{ background:var(--grn); color:var(--on-accent); }
+.rail button.on .r-ic{ background:rgba(6,35,27,.16); }
+.rail button.on .r-name{ font-weight:800; }
+.rail .rail-more{ margin-top:auto; width:100%; min-height:54px; display:flex; align-items:center; justify-content:center;
+  border:1.5px dashed rgba(255,255,255,.25); border-radius:16px; color:var(--dim); font-size:20px; font-weight:700; }
+.rail .rail-more span{ display:none; }
+.rail .rail-test{ width:100%; min-height:54px; display:flex; align-items:center; justify-content:center;
+  border-radius:16px; color:var(--dim); font-size:15px; font-weight:800; letter-spacing:.04em;
+  border:1.5px solid rgba(255,255,255,.14); }
+body.rail-labels .rail{ width:272px; padding:16px 14px; }
+body.rail-labels .rail button{ justify-content:flex-start; padding:9px 14px; }
+body.rail-labels .rail button .r-name{ display:block; }
+body.rail-labels .rail .rail-more{ justify-content:flex-start; padding:9px 14px; }
+body.rail-labels .rail .rail-more span{ display:block; }
+body.rail-labels .rail .rail-test{ justify-content:flex-start; padding:9px 14px; }
+/* Floating elements shift with rail mode */
+#searchPill, #maneuverCard, #mediaPill, #searchResults{ left:160px; }
+body.rail-labels #searchPill, body.rail-labels #maneuverCard, body.rail-labels #mediaPill, body.rail-labels #searchResults{ left:324px; }
+.eta-chip{ left:1210px; }
+body.rail-labels .eta-chip{ left:1292px; }
+
+/* Search pill */
+#searchPill{ top:30px; height:78px; min-width:520px; padding:0 14px 0 28px; font-size:29px; font-weight:600; color:#fff; text-align:left; }
+#searchPill .mag{ color:var(--mut); flex:none; }
+#searchPill .lbl{ flex:1; white-space:nowrap; overflow:hidden; }
+#searchPill input{ flex:1; min-width:0; border:none; background:none; font:inherit; color:#fff; outline:none; }
+#searchPill input::placeholder{ color:var(--mut); }
+#searchPill .go{ width:52px; height:52px; border-radius:50%; background:var(--grn); color:var(--on-accent);
+  display:flex; align-items:center; justify-content:center; flex:none; }
+/* Search results (Nominatim) */
+#searchResults{ position:absolute; top:122px; width:640px; z-index:30; display:flex; flex-direction:column; gap:10px; }
+#searchResults button{ text-align:left; background:rgba(26,26,28,.96); border:1px solid var(--line);
+  border-radius:16px; padding:16px 20px; font-size:20px; font-weight:700; line-height:1.35; color:#fff;
+  box-shadow:0 14px 34px rgba(0,0,0,.45); }
+#searchResults button:hover{ background:rgba(48,48,52,.96); }
+#searchResults .sr-status{ background:rgba(26,26,28,.9); border:1px solid var(--line); border-radius:16px;
+  padding:14px 20px; font-size:19px; font-weight:600; color:var(--mut); }
+
+/* Clock + weather pills (top-right) */
+#clockPill{ right:316px; top:30px; height:78px; padding:0 28px; font-size:29px; font-weight:700; color:var(--mut); }
+#wxPill{ right:30px; top:30px; height:78px; padding:0 30px; font-size:29px; font-weight:700; }
+#wxPill .wx-ic{ color:var(--amber); flex:none; }
+#wxPill .wx-thumb{ width:52px; height:52px; border-radius:50%; object-fit:cover; border:2px solid rgba(255,255,255,.35); flex:none; }
+#wxPill small{ font-size:20px; font-weight:600; color:var(--mut); }
+
+/* Maneuver card */
+#maneuverCard{ position:absolute; top:132px; min-width:400px; padding:24px 30px; z-index:20;
+  background:linear-gradient(160deg, var(--grn-deep), var(--grn-deep-2));
+  border:1.5px solid color-mix(in srgb, var(--grn-bright) 65%, transparent);
+  border-radius:26px; box-shadow:0 18px 40px rgba(0,0,0,.5); display:flex; gap:20px; align-items:center; text-align:left; color:#fff; }
+#maneuverCard .dist{ font-size:56px; font-weight:800; line-height:1; }
+#maneuverCard .dist span{ font-size:32px; font-weight:700; }
+#maneuverCard .action{ font-size:31px; font-weight:600; color:var(--mint); }
+#maneuverCard .road{ font-size:20px; font-weight:600; color:rgba(233,255,247,.72); }
+#maneuverCard .turn-ic{ color:var(--mint); flex:none; }
+
+/* Speed card (bottom-right) */
+.speed-card{ position:absolute; right:30px; bottom:30px; padding:20px 30px; z-index:20;
+  background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:26px;
+  box-shadow:0 14px 34px rgba(0,0,0,.45); display:flex; align-items:center; gap:18px; }
+.speed-card .num{ font-size:66px; font-weight:800; line-height:1; }
+.speed-card .unit{ font-size:24px; font-weight:600; color:var(--mut); }
+.speed-card .src{ font-size:17px; font-weight:800; letter-spacing:.08em; color:var(--grn-bright);
+  background:color-mix(in srgb, var(--grn) 16%, transparent); padding:6px 12px; border-radius:8px; }
+
+/* ETA chip */
+.eta-chip{ position:absolute; transform:translateX(-50%); bottom:30px; padding:16px 28px; z-index:19;
+  background:rgba(26,26,28,.9); border:1px solid var(--line); border-radius:999px; font-size:23px; font-weight:700; white-space:nowrap; }
+.eta-chip span{ color:var(--mut); font-weight:600; }
+.eta-chip .live{ display:inline-block; width:11px; height:11px; border-radius:50%; background:var(--grn); margin-right:10px; }
+
+/* Media rectangle (bottom-left, driver side) */
+.media-pill{ position:absolute; bottom:30px; width:700px; padding:20px 22px 14px; z-index:20;
+  background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:24px;
+  box-shadow:0 14px 34px rgba(0,0,0,.45); display:flex; flex-direction:column; gap:14px; text-align:left; color:#fff; }
+.mp-top{ display:flex; align-items:center; gap:18px; }
+.art-rect{ width:104px; height:104px; border-radius:16px; overflow:hidden; background:#10201c;
+  box-shadow:0 8px 20px rgba(0,0,0,.45); flex:none; }
+.art-rect img{ width:100%; height:100%; object-fit:cover; display:block; }
+.art-rect .art-idle{ width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+  color:var(--grn-bright); font-size:20px; font-weight:800; }
+.meta{ flex:1; min-width:0; }
+.meta .title{ display:block; font-size:31px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meta .sub{ display:block; font-size:22px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.meta .from-phone{ display:inline-flex; align-items:center; gap:6px; margin-top:6px; font-size:16px; font-weight:800;
+  letter-spacing:.05em; text-transform:uppercase; color:var(--grn-bright);
+  background:color-mix(in srgb, var(--grn) 14%, transparent); padding:5px 10px; border-radius:7px; }
+.mp-controls{ display:flex; align-items:center; gap:12px; flex:none; }
+.ctl{ width:64px; height:64px; border-radius:50%; background:#fff; color:#111; display:flex; align-items:center; justify-content:center; }
+.ctl.ghost{ width:54px; height:54px; background:rgba(255,255,255,.1); color:#fff; }
+/* Samsung One UI-style progress */
+.sprog{ display:block; }
+.sp-bar{ position:relative; height:30px; cursor:pointer; display:block; }
+.sp-track{ position:absolute; left:0; right:0; top:50%; height:4px; transform:translateY(-50%);
+  background:rgba(255,255,255,.16); border-radius:2px; }
+.sp-played{ position:absolute; left:0; top:0; height:100%; width:0%; }
+.sp-waveclip{ position:absolute; inset:0; overflow:hidden; display:none; }
+.sp-wave{ width:1200px; height:30px; }
+.sp-wave path{ fill:none; stroke:var(--grn); stroke-width:4; stroke-linecap:round; }
+.sprog.is-playing .sp-waveclip{ display:block; }
+.sprog.is-playing .sp-wave{ animation:spflow .8s linear infinite; }
+@keyframes spflow{ from{ transform:translateX(0); } to{ transform:translateX(-30px); } }
+.sp-line{ position:absolute; left:0; right:0; top:50%; height:4px; transform:translateY(-50%);
+  background:var(--grn); border-radius:2px; display:none; }
+.sprog:not(.is-playing) .sp-line{ display:block; }
+.sp-thumb{ position:absolute; right:-8px; top:50%; transform:translateY(-50%); width:16px; height:16px;
+  border-radius:50%; background:var(--grn); border:3px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,.5); }
+.sp-times{ display:flex; justify-content:space-between; font-size:19px; font-weight:700; color:var(--mut); margin-top:2px; }
+.sp-times .sp-cur{ color:#fff; }
+@media (prefers-reduced-motion: reduce){ .sprog.is-playing .sp-wave{ animation:none; } }
+
+/* Phone bridge strip (mock values in this standalone test) */
+.bridge-strip{ position:absolute; left:50%; transform:translateX(-50%); top:30px; z-index:21; display:flex; gap:10px; }
+.bridge-strip .bp{ background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px;
+  padding:10px 16px; font-size:18px; font-weight:700; color:#fff; display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.bridge-strip .bp small{ color:var(--mut); font-weight:600; }
+.bridge-strip .bp.mock{ color:var(--amber); border-color:rgba(242,176,78,.45); }
+
+/* Toast */
+.toast{ position:absolute; left:50%; bottom:150px; transform:translate(-50%, 20px); z-index:60;
+  background:#17181c; color:#fff; border-radius:14px; padding:14px 22px; font-size:19px; font-weight:700;
+  opacity:0; pointer-events:none; transition:opacity .25s ease, transform .25s ease;
+  max-width:80%; text-align:center; box-shadow:0 14px 30px rgba(0,0,0,.3); }
+.toast.show{ opacity:1; transform:translate(-50%, 0); }
+
+/* Test controls panel (standalone only — the real Settings screen comes later) */
+.test-panel{ position:absolute; left:160px; bottom:30px; z-index:50; width:520px; padding:22px 24px;
+  background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:24px;
+  box-shadow:0 18px 44px rgba(0,0,0,.55); }
+body.rail-labels .test-panel{ left:324px; }
+.test-panel h2{ margin:0 0 4px; font-size:22px; font-weight:800; }
+.test-panel p{ margin:0 0 16px; font-size:16px; font-weight:600; color:var(--mut); line-height:1.45; }
+.test-panel .tp-row{ display:flex; align-items:center; gap:12px; margin-top:12px; }
+.test-panel .tp-row .tp-label{ font-size:17px; font-weight:800; width:150px; flex:none; }
+.test-panel .tp-opt{ padding:10px 16px; border-radius:999px; border:1.5px solid var(--line);
+  font-size:16px; font-weight:700; color:var(--mut); }
+.test-panel .tp-opt.on{ background:var(--grn); border-color:var(--grn); color:var(--on-accent); }
+.test-panel .tp-swatch{ width:44px; height:44px; border-radius:50%; border:3px solid transparent; flex:none; }
+.test-panel .tp-swatch.on{ border-color:#fff; box-shadow:0 0 0 3px var(--grn); }
+.test-panel .tp-close{ margin-top:18px; padding:12px 22px; border-radius:14px; background:#fff; color:#111;
+  font-size:17px; font-weight:800; }
+</style>
+</head>
+<body>
+<div class="stage-wrap" id="stageWrap">
+  <div class="stage" id="stage">
+    <div class="dash rail-icons" id="dash">
+      <div class="map-layer" id="mapLayer">
+        <!-- Schematic fallback map: shown until the real Ferrostar map starts. -->
+        <svg class="schematic" id="schematicMap" viewBox="0 0 1920 960" preserveAspectRatio="none" aria-hidden="true">
+          <rect width="1920" height="960" fill="#1b1c1e"/>
+          <path d="M0 620 C 500 560 900 700 1920 540 L1920 960 L0 960 Z" fill="#14232b"/>
+          <rect x="240" y="120" width="300" height="180" fill="#1d2a22"/>
+          <rect x="1300" y="90" width="340" height="200" fill="#1e2a23"/>
+          <g stroke="#26272a" stroke-width="17"><path d="M0 300 H1920 M0 480 H1920 M0 760 H1920 M420 0 V960 M900 0 V960 M1420 0 V960"/></g>
+          <g stroke="#2e2f33" stroke-width="30"><path d="M0 380 H1920 M700 0 V960"/></g>
+          <path d="M620 700 L900 560 L1250 420 L1620 300" fill="none" stroke="var(--grn)" stroke-width="13" stroke-linecap="round"/>
+          <circle cx="620" cy="700" r="21" fill="var(--grn)" stroke="#0c2e25" stroke-width="9"/>
+          <circle cx="1620" cy="300" r="17" fill="#e5484d"/>
+        </svg>
+        <ferrostar-map id="ferrostarMap"></ferrostar-map>
+        <ferrostar-core id="ferroCore"></ferrostar-core>
+        <div class="scrim"></div>
+      </div>
+
+      <!-- Left rail (icons only by default; labels via Test controls) -->
+      <nav class="rail" id="rail" aria-label="Dashboard screens"></nav>
+
+      <!-- Search pill -->
+      <button class="pill" id="searchPill" type="button" aria-label="Where to?">
+        <span class="mag" id="searchMag"></span>
+        <span class="lbl" id="searchLbl">Where to?</span>
+        <input id="searchInput" hidden type="text" placeholder="Where to?" autocomplete="off" aria-label="Destination">
+        <span class="go" id="searchGo"></span>
+      </button>
+      <div id="searchResults" hidden></div>
+
+      <!-- Clock + weather pills -->
+      <div class="pill" id="clockPill"><span id="clockTxt">--:--</span></div>
+      <button class="pill" id="wxPill" type="button" aria-label="Open weather">
+        <span class="wx-ic" id="wxIcon"></span>
+        <img class="wx-thumb" id="wxThumb" alt="">
+        <span id="wxTemp">--°</span><small id="wxCond">Phnom Penh</small>
+      </button>
+
+      <!-- Maneuver card (route active only) -->
+      <button id="maneuverCard" type="button" hidden aria-label="Next turn">
+        <span class="turn-ic" id="turnIcon"></span>
+        <span><span class="dist" id="mDist">400 <span>m</span></span><br>
+        <span class="action" id="mAction">Turn right</span><br>
+        <span class="road" id="mRoad">onto Norodom Blvd</span></span>
+      </button>
+
+      <!-- Speed card -->
+      <div class="speed-card"><span class="num" id="speedNum">--</span><span class="unit">km/h</span><span class="src">GPS</span></div>
+
+      <!-- ETA chip -->
+      <div class="eta-chip" id="etaChip" hidden><span class="live"></span><span id="etaTxt"></span></div>
+
+      <!-- Media rectangle -->
+      <div class="media-pill" id="mediaPill" role="button" tabindex="0" aria-label="Open media">
+        <span class="mp-top">
+          <span class="art-rect"><img id="pillArt" alt="Album artwork from phone" hidden><span class="art-idle" id="pillArtIdle">♪</span></span>
+          <span class="meta">
+            <span class="title" id="pillTitle">Nothing playing</span>
+            <span class="sub" id="pillSub">Phone media session</span>
+            <span class="from-phone" id="pillFrom">Album art from phone</span>
+          </span>
+          <span class="mp-controls">
+            <button class="ctl ghost" id="pillPrev" aria-label="Previous track"></button>
+            <button class="ctl" id="pillPlay" aria-label="Play or pause"></button>
+            <button class="ctl ghost" id="pillNext" aria-label="Next track"></button>
+          </span>
+        </span>
+        <span class="sprog" id="pillSprog">
+          <span class="sp-bar" id="pillSpBar" role="slider" aria-label="Track progress — tap to seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+            <span class="sp-track"></span>
+            <span class="sp-played" id="pillSpPlayed">
+              <span class="sp-waveclip"><svg class="sp-wave" viewBox="0 0 1200 30" preserveAspectRatio="none"><path class="sp-wavepath" d="M0 15 L1200 15"/></svg></span>
+              <span class="sp-line"></span>
+              <span class="sp-thumb"></span>
+            </span>
+          </span>
+          <span class="sp-times"><span class="sp-cur" id="pillCur">0:00</span><span id="pillDur">0:00</span></span>
+        </span>
+      </div>
+
+      <!-- Phone bridge strip — mock values in this standalone test -->
+      <div class="bridge-strip" id="bridgeStrip">
+        <span class="bp mock" id="bpMock">MOCK BRIDGE</span>
+        <span class="bp" id="bpBatt">Phone --%</span>
+        <span class="bp" id="bpLink">Bridge</span>
+      </div>
+
+      <!-- Test controls (standalone only) -->
+      <div class="test-panel" id="testPanel" hidden>
+        <h2>Test controls — standalone only</h2>
+        <p>These two settings live in the Settings screen in the real build. Here they are exposed so the Home design can be tried in both modes.</p>
+        <div class="tp-row"><span class="tp-label">Left menu style</span>
+          <button type="button" class="tp-opt" id="tpRailIcons">Icons only</button>
+          <button type="button" class="tp-opt" id="tpRailLabels">Icon + name</button>
+        </div>
+        <div class="tp-row"><span class="tp-label">App colour</span>
+          <button type="button" class="tp-swatch" data-accent-pick="green" style="background:#2fbf9a" aria-label="Route Green"></button>
+          <button type="button" class="tp-swatch" data-accent-pick="ocean" style="background:#4da3ff" aria-label="Ocean Blue"></button>
+          <button type="button" class="tp-swatch" data-accent-pick="amber" style="background:#f0a832" aria-label="Sunset Amber"></button>
+          <button type="button" class="tp-swatch" data-accent-pick="coral" style="background:#f06a7a" aria-label="Coral"></button>
+          <button type="button" class="tp-swatch" data-accent-pick="violet" style="background:#a78bfa" aria-label="Violet"></button>
+        </div>
+        <div class="tp-row"><span class="tp-label">Route</span>
+          <button type="button" class="tp-opt" id="tpClearRoute">Clear route</button>
+        </div>
+        <button type="button" class="tp-close" id="tpClose">Close</button>
+      </div>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+  </div>
+</div>
+
+<script src="../mock-bridge.js"></script>
+<script type="module" src="./ferrostar-bundle.js"></script>
+<script>
+"use strict";
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+  function fmt(s){ s=Math.max(0, Math.round(s||0)); return Math.floor(s/60)+":"+(s%60<10?"0":"")+s%60; }
+  function fmtNavDist(m){
+    if (m == null || isNaN(m)) return "—";
+    if (m < 1000) return Math.round(m) + " m";
+    return (Math.round(m / 100) / 10) + " km";
+  }
+  function fmtNavEta(sec){
+    if (sec == null || isNaN(sec)) return "";
+    var min = Math.round(sec / 60);
+    if (min < 60) return min + " min";
+    return Math.floor(min / 60) + " h " + (min % 60) + " min";
+  }
+
+  /* ---------- Stage scaling ---------- */
+  function fit(){
+    var w=$('stageWrap'); var s=w.clientWidth/1920;
+    $('stage').style.transform='scale('+s+')';
+    w.style.height=(960*s)+'px';
+  }
+  window.addEventListener('resize', fit);
+
+  /* ---------- Toast ---------- */
+  var toastTimer=null;
+  function toast(msg){
+    var el=$('toast'); el.textContent=msg; el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(function(){ el.classList.remove('show'); }, 3200);
+  }
+
+  /* ---------- Icons (single stroke set, 1.9px) ---------- */
+  var IC={
+    home:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
+    nav:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 19-7-4-7 4z"/></svg>',
+    media:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/></svg>',
+    radio:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 010-7M15.5 8.5a5 5 0 010 7M5.6 18.4a9 9 0 010-12.8M18.4 5.6a9 9 0 010 12.8"/></svg>',
+    apps:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
+    phone:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a12 12 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></svg>',
+    msg:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 01-8 8H4l2-3a8 8 0 1115-5z"/></svg>',
+    cal:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    wx:'<svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v2M1.5 8h2M4 4l1.4 1.4M12 4l-1.4 1.4"/><path d="M9 18a4 4 0 01-.5-7.97A5.5 5.5 0 0120 12.5 3.5 3.5 0 0119 18H9z"/></svg>',
+    near:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+    bell:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 9a6 6 0 10-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9z"/><path d="M10 20a2.2 2.2 0 004 0"/></svg>',
+    voice:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg>',
+    status:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg>',
+    settings:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 00-.14-1.4l2-1.55-2-3.46-2.35.95a7 7 0 00-2.42-1.4L13.7 2.6h-3.4l-.39 2.54a7 7 0 00-2.42 1.4l-2.35-.95-2 3.46 2 1.55a7 7 0 000 2.8l-2 1.55 2 3.46 2.35-.95a7 7 0 002.42 1.4l.39 2.54h3.4l.39-2.54a7 7 0 002.42-1.4l2.35.95 2-3.46-2-1.55c.1-.46.14-.93.14-1.4z"/></svg>',
+    search:'<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',
+    arrow:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+    turn:'<svg width="54" height="54" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 012-2h9"/><path d="M13 3l5 5-5 5"/></svg>',
+    prev:'<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h2v14H6zM20 5.5v13L9.5 12z"/></svg>',
+    next:'<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M16 5h2v14h-2zM4 5.5v13l10.5-6.5z"/></svg>',
+    play:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    pause:'<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>'
+  };
+  $('searchMag').innerHTML=IC.search; $('searchGo').innerHTML=IC.arrow;
+  $('turnIcon').innerHTML=IC.turn; $('wxIcon').innerHTML=IC.wx;
+  $('pillPrev').innerHTML=IC.prev; $('pillNext').innerHTML=IC.next;
+
+  /* ---------- PhoneBridge — same shape as the real dashboard ---------- */
+  var nativeBridge = (typeof window !== "undefined" && window.AndroidBridge) ? window.AndroidBridge : null;
+  window.PhoneBridge = {
+    available: function(){ return !!nativeBridge; },
+    getStatus: function(){
+      if (nativeBridge && nativeBridge.getStatus){ try { return JSON.parse(nativeBridge.getStatus()); } catch(e){} }
+      return { name:"Phone", battery:-1, charging:false, signalBars:-1, network:"Offline", wifi:"—", bluetooth:"—" };
+    },
+    getMedia: function(){
+      if (nativeBridge && nativeBridge.getMedia){ try { return JSON.parse(nativeBridge.getMedia()); } catch(e){} }
+      return { title:"", artist:"", album:"", app:"", isPlaying:false, positionSec:0, durationSec:0, route:"", art:"" };
+    },
+    getLocation: function(){
+      if (nativeBridge && nativeBridge.getLocation){ try { return JSON.parse(nativeBridge.getLocation()); } catch(e){} }
+      return { speedKmh:-1, lat:0, lng:0, place:"" };
+    },
+    getNav: function(){
+      if (nativeBridge && nativeBridge.getNav){ try { return JSON.parse(nativeBridge.getNav()); } catch(e){} }
+      return { active:false, title:"", text:"" };
+    },
+    mediaPlayPause: function(){ if (nativeBridge && nativeBridge.mediaPlayPause) nativeBridge.mediaPlayPause(); },
+    mediaNext: function(){ if (nativeBridge && nativeBridge.mediaNext) nativeBridge.mediaNext(); },
+    mediaPrev: function(){ if (nativeBridge && nativeBridge.mediaPrev) nativeBridge.mediaPrev(); },
+    mediaSeek: function(sec){ if (nativeBridge && nativeBridge.mediaSeek) nativeBridge.mediaSeek(sec); },
+    openBrowser: function(url){ if (nativeBridge && nativeBridge.openBrowser) return !!nativeBridge.openBrowser(url); return false; },
+    _push: function(kind){
+      if (kind === "media"){ renderMediaFromBridge(); }
+      if (kind === "status"){ renderPhoneStatus(); }
+    }
+  };
+
+  /* ---------- Rail: one screen list (Home only in this build) ---------- */
+  var SCREENS=[
+    {id:'home', name:'Home', icon:'home'},
+    {id:'nav', name:'Navigation', icon:'nav'},
+    {id:'media', name:'Media', icon:'media'},
+    {id:'radio', name:'Radio & Podcasts', icon:'radio'},
+    {id:'apps', name:'Apps & Web', icon:'apps'},
+    {id:'phone', name:'Phone', icon:'phone'},
+    {id:'messages', name:'Messages', icon:'msg'},
+    {id:'calendar', name:'Calendar', icon:'cal'},
+    {id:'weather', name:'Weather', icon:'wx'},
+    {id:'nearby', name:'Nearby Places', icon:'near'},
+    {id:'alerts', name:'Notifications', icon:'bell'},
+    {id:'voice', name:'Voice', icon:'voice'},
+    {id:'status', name:'Phone Status', icon:'status'},
+    {id:'settings', name:'Settings', icon:'settings'}
+  ];
+  var rail=$('rail');
+  SCREENS.forEach(function(s){
+    var b=document.createElement('button');
+    b.type='button'; b.dataset.goto=s.id; b.setAttribute('aria-label', s.name); b.title=s.name;
+    b.innerHTML='<span class="r-ic">'+IC[s.icon]+'</span><span class="r-name">'+s.name+'</span>';
+    b.addEventListener('click', function(){ onRailTap(s.id, s.name); });
+    rail.appendChild(b);
+  });
+  var more=document.createElement('div'); more.className='rail-more'; more.innerHTML='+<span>&nbsp;Add a screen…</span>'; rail.appendChild(more);
+  var testBtn=document.createElement('button'); testBtn.type='button'; testBtn.className='rail-test';
+  testBtn.textContent='TEST'; testBtn.title='Test controls (standalone only)';
+  testBtn.setAttribute('aria-label','Test controls');
+  testBtn.addEventListener('click', function(){ $('testPanel').hidden=false; });
+  rail.appendChild(testBtn);
+  function markRail(id){
+    Array.prototype.forEach.call(rail.querySelectorAll('button[data-goto]'), function(b){
+      var on=b.dataset.goto===id; b.classList.toggle('on', on);
+      if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
+    });
+  }
+  markRail('home');
+  function onRailTap(id, name){
+    if(id==='home'){ markRail('home'); return; }
+    markRail(id);
+    toast(name + ' — coming in a later build');
+    setTimeout(function(){ markRail('home'); }, 2600);
+  }
+
+  /* ---------- Rail mode + accent (Test controls; real Settings screen later) ---------- */
+  var railMode='icons', accent='green';
+  function setRailMode(mode){
+    railMode = (mode==='labels') ? 'labels' : 'icons';
+    document.body.classList.toggle('rail-labels', railMode==='labels');
+    document.body.classList.toggle('rail-icons', railMode!=='labels');
+    $('tpRailIcons').classList.toggle('on', railMode==='icons');
+    $('tpRailLabels').classList.toggle('on', railMode==='labels');
+  }
+  function setAccent(name){
+    var ok=['green','ocean','amber','coral','violet'];
+    if(ok.indexOf(name)<0) name='green';
+    accent=name;
+    if(name==='green') document.documentElement.removeAttribute('data-accent');
+    else document.documentElement.setAttribute('data-accent', name);
+    Array.prototype.forEach.call(document.querySelectorAll('[data-accent-pick]'), function(b){
+      b.classList.toggle('on', b.getAttribute('data-accent-pick')===name);
+    });
+  }
+  $('tpRailIcons').addEventListener('click', function(){ setRailMode('icons'); });
+  $('tpRailLabels').addEventListener('click', function(){ setRailMode('labels'); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-accent-pick]'), function(b){
+    b.addEventListener('click', function(){ setAccent(b.getAttribute('data-accent-pick')); });
+  });
+  $('tpClose').addEventListener('click', function(){ $('testPanel').hidden=true; });
+  $('tpClearRoute').addEventListener('click', function(){ clearRoute(); $('testPanel').hidden=true; toast('Route cleared'); });
+  setRailMode('icons'); setAccent('green');
+
+  /* ---------- Clock ---------- */
+  function tickClock(){
+    var d=new Date();
+    $('clockTxt').textContent=(d.getHours()<10?'0':'')+d.getHours()+':'+(d.getMinutes()<10?'0':'')+d.getMinutes();
+  }
+  tickClock(); setInterval(tickClock, 20000);
+
+  /* ---------- Weather: Open-Meteo live, 10 backgrounds, refresh resets to current ---------- */
+  var WX_IMG={ sunny:'../weather/wx-sunny.webp', clearnight:'../weather/wx-clearnight.webp',
+    partly:'../weather/wx-partly.webp', partlynight:'../weather/wx-partlynight.webp',
+    overcast:'../weather/wx-overcast.webp', fog:'../weather/wx-fog.webp', drizzle:'../weather/wx-drizzle.webp',
+    lightrain:'../weather/wx-lightrain.webp', heavyrain:'../weather/wx-heavyrain.webp', storm:'../weather/wx-storm.webp' };
+  var WX_LABEL={ sunny:'Sunny', clearnight:'Clear night', partly:'Partly cloudy', partlynight:'Partly cloudy night',
+    overcast:'Overcast', fog:'Fog', drizzle:'Drizzle', lightrain:'Light rain', heavyrain:'Heavy rain', storm:'Thunderstorm' };
+  var WMO={ 0:'Clear sky', 1:'Mainly clear', 2:'Partly cloudy', 3:'Overcast', 45:'Fog', 48:'Fog',
+    51:'Light drizzle', 53:'Drizzle', 55:'Drizzle', 56:'Freezing drizzle', 57:'Freezing drizzle',
+    61:'Light rain', 63:'Rain', 65:'Heavy rain', 66:'Freezing rain', 67:'Freezing rain',
+    71:'Light snow', 73:'Snow', 75:'Heavy snow', 77:'Snow grains',
+    80:'Light showers', 81:'Showers', 82:'Heavy showers', 85:'Snow showers', 86:'Snow showers',
+    95:'Thunderstorm', 96:'Thunderstorm', 97:'Thunderstorm', 99:'Thunderstorm' };
+  function wxKeyFor(code, isDay){
+    if(code===0||code===1) return isDay? 'sunny':'clearnight';
+    if(code===2) return isDay? 'partly':'partlynight';
+    if(code===3) return 'overcast';
+    if(code===45||code===48) return 'fog';
+    if(code>=51&&code<=57) return 'drizzle';
+    if(code===61||code===80) return 'lightrain';
+    if(code===63||code===65||code===81||code===82) return 'heavyrain';
+    if(code>=95&&code<=99) return 'storm';
+    return 'overcast'; /* snow codes (71-86) and unknown: never in Phnom Penh — fall back, never blank */
+  }
+  var wxCurrent={ key:'partly', label:'Partly cloudy', temp:31 };
+  function applyWx(key, label, temp){
+    var img=WX_IMG[key]||WX_IMG.partly;
+    $('wxThumb').src=img;
+    $('wxThumb').alt='Phnom Penh weather photo: '+label;
+    $('wxTemp').textContent=Math.round(temp)+'°';
+    $('wxCond').textContent='Phnom Penh · '+label;
+  }
+  function loadWeather(){
+    if (typeof fetch !== 'function'){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); return; }
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=11.55&longitude=104.92&current=temperature_2m,weather_code,is_day&timezone=Asia%2FPhnom_Penh')
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        var c=d.current||{};
+        var key=wxKeyFor(c.weather_code, c.is_day===1);
+        wxCurrent={ key:key, label:WMO[c.weather_code]||WX_LABEL[key], temp:c.temperature_2m };
+        applyWx(key, wxCurrent.label, wxCurrent.temp);
+      })
+      .catch(function(){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); });
+  }
+  loadWeather();
+  /* Refresh / pageshow always resets to the current condition (preview is Weather-screen only, later). */
+  window.addEventListener('pageshow', function(){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); });
+
+  /* ---------- Phone status strip + GPS speed (bridge polls) ---------- */
+  function renderPhoneStatus(){
+    var s=PhoneBridge.getStatus();
+    $('bpBatt').textContent='Phone '+(s.battery>=0? s.battery+'%'+(s.charging?' ⚡':'') : '—');
+    $('bpLink').textContent=(s.wifi&&s.wifi!=='—'? s.wifi : (s.network||'—'))+' · '+(s.bluetooth||'—');
+  }
+  function renderSpeed(){
+    var loc=PhoneBridge.getLocation();
+    $('speedNum').textContent=(loc.speedKmh>=0)? String(Math.round(loc.speedKmh)) : '--';
+  }
+  renderPhoneStatus(); renderSpeed();
+  setInterval(function(){ renderPhoneStatus(); renderSpeed(); }, 3000);
+  setInterval(function(){ renderSpeed(); }, 1000);
+
+  /* ---------- Media rectangle — reads the phone media session via PhoneBridge ---------- */
+  function renderMediaFromBridge(){
+    var m=PhoneBridge.getMedia();
+    $('pillTitle').textContent=m.title||'Nothing playing';
+    $('pillSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
+    $('pillFrom').textContent=(m.app||'Music')+' · on phone';
+    var art=$('pillArt'), idle=$('pillArtIdle');
+    if(m.art){ art.src=m.art; art.hidden=false; idle.hidden=true; }
+    else { art.hidden=true; idle.hidden=false; }
+    $('pillPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
+    $('pillPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
+    $('pillDur').textContent=fmt(m.durationSec||0);
+    renderPos(m);
+  }
+  function renderPos(m){
+    m=m||PhoneBridge.getMedia();
+    var f=(m.durationSec>0)? clamp(m.positionSec/m.durationSec,0,1):0;
+    $('pillSpPlayed').style.width=(f*100)+'%';
+    $('pillCur').textContent=fmt(m.positionSec||0);
+    var bar=$('pillSpBar');
+    bar.setAttribute('aria-valuemax', String(m.durationSec||0));
+    bar.setAttribute('aria-valuenow', String(Math.round(m.positionSec||0)));
+    $('pillSprog').classList.toggle('is-playing', !!m.isPlaying);
+  }
+  /* Wave path (repeating sine, 30px period) */
+  (function(){
+    var d='M0 15', x=0;
+    while(x<1200){ d+=' Q '+(x+7.5)+' 6 '+(x+15)+' 15 Q '+(x+22.5)+' 24 '+(x+30)+' 15'; x+=30; }
+    document.querySelector('.sp-wavepath').setAttribute('d', d);
+  })();
+  $('pillPlay').addEventListener('click', function(e){ e.stopPropagation(); PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120); });
+  $('pillPrev').addEventListener('click', function(e){ e.stopPropagation(); PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120); });
+  $('pillNext').addEventListener('click', function(e){ e.stopPropagation(); PhoneBridge.mediaNext(); setTimeout(renderMediaFromBridge, 120); });
+  $('pillSpBar').addEventListener('click', function(e){
+    e.stopPropagation();
+    var m=PhoneBridge.getMedia();
+    if(!m.durationSec) return;
+    var r=this.getBoundingClientRect();
+    PhoneBridge.mediaSeek(Math.round(clamp((e.clientX-r.left)/r.width,0,1)*m.durationSec));
+    setTimeout(renderMediaFromBridge, 120);
+  });
+  $('mediaPill').addEventListener('click', function(){ /* Media screen is a later build; card tap does nothing yet. */ });
+  renderMediaFromBridge();
+  setInterval(renderMediaFromBridge, 1000);
+
+  /* ---------- Search pill → Nominatim → Ferrostar route ---------- */
+  var routeActive=false, navDest=null, mapReady=false;
+  function setRouteUI(dest, distText, actionText, roadText, etaText){
+    routeActive=true;
+    $('maneuverCard').hidden=false;
+    $('mDist').innerHTML=distText;
+    $('mAction').textContent=actionText;
+    $('mRoad').textContent=roadText;
+    $('etaChip').hidden=false;
+    $('etaTxt').textContent=etaText;
+    $('searchLbl').textContent=dest;
+  }
+  function clearRoute(){
+    routeActive=false; navDest=null;
+    $('maneuverCard').hidden=true;
+    $('etaChip').hidden=true;
+    $('etaTxt').textContent='';
+    $('searchLbl').textContent='Where to?';
+    if (window.FerrostarNav && mapReady){ try { window.FerrostarNav.stop(); } catch(e){} }
+  }
+  $('searchPill').addEventListener('click', function(){
+    var input=$('searchInput'), lbl=$('searchLbl'), mag=$('searchMag');
+    if(input.hidden){ lbl.hidden=true; mag.hidden=true; input.hidden=false; input.focus(); }
+  });
+  function submitSearch(){
+    var v=$('searchInput').value.trim();
+    $('searchInput').hidden=true; $('searchLbl').hidden=false; $('searchMag').hidden=false;
+    if(!v){ if(!routeActive) $('searchLbl').textContent='Where to?'; return; }
+    navSearch(v);
+  }
+  $('searchGo').addEventListener('click', function(e){ e.stopPropagation(); submitSearch(); });
+  $('searchInput').addEventListener('keydown', function(e){
+    if(e.key==='Enter'){ submitSearch(); }
+    if(e.key==='Escape'){ $('searchInput').hidden=true; $('searchLbl').hidden=false; $('searchMag').hidden=false; }
+  });
+  $('maneuverCard').addEventListener('click', function(){ /* Navigation screen is a later build. */ });
+  function navSearch(q){
+    var box=$('searchResults');
+    box.hidden=false;
+    box.innerHTML='<div class="sr-status">Searching for '+q.replace(/</g,'&lt;')+'…</div>';
+    if (typeof fetch !== 'function'){ box.innerHTML='<div class="sr-status">Search needs internet — check connection and try again.</div>'; return; }
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=5&countrycodes=kh&q='+encodeURIComponent(q+', Phnom Penh'))
+      .then(function(r){ return r.json(); })
+      .then(function(results){
+        if(!results || !results.length){
+          box.innerHTML='<div class="sr-status">No place found for “'+q.replace(/</g,'&lt;')+'” — try another name.</div>';
+          return;
+        }
+        var html='';
+        results.forEach(function(r){
+          html+='<button type="button" data-lat="'+r.lat+'" data-lon="'+r.lon+'">'+String(r.display_name).replace(/</g,'&lt;')+'</button>';
+        });
+        box.innerHTML=html;
+        Array.prototype.forEach.call(box.querySelectorAll('[data-lat]'), function(b){
+          b.addEventListener('click', function(){
+            box.hidden=true; box.innerHTML='';
+            navRouteTo(parseFloat(b.getAttribute('data-lat')), parseFloat(b.getAttribute('data-lon')), b.textContent.split(',')[0]);
+          });
+        });
+      })
+      .catch(function(){
+        box.innerHTML='<div class="sr-status">Search failed — check connection and try again.</div>';
+      });
+  }
+  function navRouteTo(lat, lng, name){
+    navDest=name;
+    if(!mapReady || !window.FerrostarNav){
+      /* Map not running (schematic fallback): still show the route state so the
+         Home flow can be tried end to end. */
+      setRouteUI(name, '400 <span>m</span>', 'Turn right', 'onto Norodom Blvd', '12 min · 4.2 km · '+name);
+      toast('Route preview — live map not running in this browser');
+      return;
+    }
+    toast('Getting a route to '+name+'…');
+    window.FerrostarNav.routeTo(lat, lng).then(function(){
+      /* maneuver card fills from the ferrostar-trip event below */
+    }, function(e){
+      toast('No route to '+name+': '+(e && e.message ? e.message : e));
+    });
+  }
+  window.addEventListener('ferrostar-trip', function(ev){ renderNavState(ev.detail); });
+  window.addEventListener('ferrostar-error', function(ev){
+    toast('Map error: '+(ev.detail||'unknown'));
+  });
+  function renderNavState(state){
+    if(!state) return;
+    if(state.Navigating){
+      var nav=state.Navigating;
+      var vis=nav.visualInstruction;
+      var text=vis && vis.primaryContent ? vis.primaryContent.text : '';
+      var dist=nav.progress ? nav.progress.distanceToNextManeuver : 0;
+      var remain=nav.progress ? nav.progress.distanceRemaining : 0;
+      var eta=nav.progress ? nav.progress.durationRemaining : 0;
+      setRouteUI(navDest||'Destination',
+        fmtNavDist(dist).replace(' ', ' <span>')+'</span>',
+        text||'Follow the route', '',
+        fmtNavEta(eta)+(remain? ' · '+fmtNavDist(remain):'')+(navDest? ' · '+navDest:''));
+    } else if(state.Complete){
+      toast('Arrived'+(navDest? ' at '+navDest:'')+'.');
+      clearRoute();
+    }
+  }
+
+  /* ---------- Map: real Ferrostar when it starts, schematic SVG fallback ---------- */
+  function initMap(){
+    try {
+      if(window.FerrostarNav && window.FerrostarNav.init()){
+        mapReady=true;
+        $('schematicMap').style.display='none';
+        if(window.FerrostarNav.resize) window.FerrostarNav.resize();
+        return;
+      }
+    } catch(e){ /* bundle present but map could not start — schematic stays */ }
+    mapReady=false;
+  }
+  initMap();
+  /* Feed bridge GPS into Ferrostar once a second while it is running. */
+  setInterval(function(){
+    if(!mapReady || !window.FerrostarNav) return;
+    try {
+      var loc=PhoneBridge.getLocation();
+      if(loc.lat && loc.lng) window.FerrostarNav.setLocation(loc.lat, loc.lng, loc.speedKmh>=0? loc.speedKmh : 0);
+    } catch(e){}
+  }, 1000);
+
+  /* ---------- Test hooks (jsdom / manual verification only) ---------- */
+  window.NightMapTest={ wxKeyFor:wxKeyFor, WMO:WMO, setRailMode:setRailMode, setAccent:setAccent,
+    clearRoute:clearRoute, isMapReady:function(){ return mapReady; },
+    isRouteActive:function(){ return routeActive; } };
+
+  fit();
+})();
+</script>
+</body>
+</html>

@@ -13,9 +13,11 @@ Night Map Home, dark map-first, 1920×960:
 - Left rail, 14 screens (icons-only 108 px default; Icon + name 272 px in Settings)
 - "Where to?" search → route drawn on the map, like Google Maps Start
   direction: OSRM route line + destination pin, maneuver card, ETA chip
-- Map: Leaflet (vendored) + CARTO dark raster tiles (same OpenStreetMap data).
-  MapLibre GL was tried first and would not load in the hosted-page webview
-  (needs CDN script + WebGL + blob workers), so it was swapped — see CHANGELOG.
+- Map (preview): Leaflet (vendored) + Esri World Dark Gray raster tiles
+  (same OpenStreetMap data, no key). MapLibre GL was tried first and would
+  not load in the hosted-page webview (needs CDN script + WebGL + blob
+  workers), and CARTO dark tiles then needed an API key — see CHANGELOG.
+  The real app uses Ferrostar instead: see `ferrostar/` below.
 - Weather pill: live Open-Meteo, icon + photo thumbnail + temperature.
   10 backgrounds in `weather/` (Phnom Penh photos), mapped from all 27
   Open-Meteo WMO codes, day/night from `is_day`; snow codes fall back to Overcast.
@@ -46,10 +48,23 @@ GPS speed drifting 44–48 km/h, mock track "Midnight City" / M83.
 - Test before delivering, and say plainly what could not be tested.
 - A light mode may come later — the name and design are theme-neutral.
 
+## Two map engines — preview vs real app
+
+- **Preview (browser):** `index.html` at the repo root — Leaflet + Esri.
+  This is what the hosted test page runs, because the hosted webview blocks
+  WebGL/blob workers.
+- **Real app:** `ferrostar/` — the Ferrostar navigation engine with a custom
+  Night Map style (`ferrostar/style.json`, derived from OpenFreeMap dark).
+  This is what merges into AionLink (`assets/carhome/`) as Build 57 after
+  approval. It needs WebGL, so it runs in AionLink's WebView (proven in
+  Build 55) and in a local desktop browser, not on the hosted preview page.
+  See `ferrostar/README.md`.
+
 ## Layout
 
-- `index.html` — Night Map Home (single page, Leaflet map, all Home functions)
-- `mock-bridge.js` — fake `window.AndroidBridge` for browser testing
+- `index.html` — Night Map Home, preview version (Leaflet + Esri map)
+- `ferrostar/` — Night Map Home, real-app version (Ferrostar + custom style)
+- `mock-bridge.js` — fake `window.AndroidBridge` for browser testing (shared)
 - `weather/` — 10 weather background photos (`.webp`, Phnom Penh)
 - `docs/logic-and-conditions.pdf` — logic and conditions for all functions and screens
 - `CHANGELOG.md` — what changed, when, and why

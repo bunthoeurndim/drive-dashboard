@@ -25,3 +25,27 @@
   so the tile provider was swapped to Esri World Dark Gray Base + Reference
   labels — key-free, dark, no watermark. Leaflet engine unchanged.
   Direction draw (OSRM route line + destination pin) unchanged.
+
+## 2026-11-28 — v0.2.0 (Ferrostar real-app version + custom map style)
+
+- New `ferrostar/` folder: the REAL app version of Night Map Home.
+  Naomi picked "Ferrostar + custom style for the real app, Leaflet for
+  preview" — the preview (`index.html`, Leaflet + Esri) is unchanged.
+- `ferrostar/index.html` + `ferrostar-bundle.js` from the standalone
+  Ferrostar Home, sharing `../mock-bridge.js` and `../weather/` (not
+  duplicated). One string changed in the bundle: map style URL is now the
+  local `./style.json` instead of `https://tiles.openfreemap.org/styles/dark`.
+- `ferrostar/style.json`: custom Night Map style (MapLibre v8), derived from
+  the OpenFreeMap dark style fetched 2026-11-28. Background `#0c0c0e`,
+  water very dark, roads muted dark grey with major roads slightly lighter,
+  labels light grey `#a9ada8`, parks/buildings dark muted. Every change vs
+  the base style is documented in `ferrostar/STYLE.md`. The route line is
+  NOT in the style — Ferrostar draws it at runtime in the app accent
+  (default Route Green `#2fbf9a`).
+- Navigation is Ferrostar turn-by-turn via Valhalla
+  (`valhalla1.openstreetmap.de`, profile `auto`), not the preview's OSRM
+  route line. Same direction feel (route + pin + maneuver + ETA), plus
+  recalculation and voice guidance.
+- Not tested: live Ferrostar rendering needs WebGL (no WebGL in the test
+  sandbox); real GPS/media are mocked. Proven instead in AionLink's WebView
+  (Build 55). Merge into `assets/carhome/` as Build 57 only after approval.
