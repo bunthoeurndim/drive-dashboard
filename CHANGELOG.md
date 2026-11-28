@@ -153,3 +153,16 @@
 - Home is untouched — it keeps our own Leaflet map with search, routes,
   alternates, stops, saved places and speed limit. The webapp now carries
   two map apps: Home (ours) and GNav (Google's).
+
+## 2026-11-29 — v0.4.2 (GNav in-WebView)
+
+- GNav no longer leaves the dashboard. Tapping GNav now opens a real screen
+  inside the webapp — Google Maps embedded in a frame in a panel right of
+  the rail — instead of handing the maps URL to the phone (which launched
+  the Google Maps app / external browser).
+- Frame uses Google's keyless embed endpoint (google.com/maps?output=embed;
+  the plain maps page refuses to be framed), starts on Phnom Penh, with its
+  own search bar in the panel header that re-points the map at any place,
+  plus a "Back to Home" button; tapping Home or any other rail item also
+  closes it. Home and its own map are untouched. Nothing is requested from
+  Google until GNav is first opened.

@@ -15,10 +15,11 @@
   places and recents in local storage on this device; the speed card
   shows the OpenStreetMap maxspeed limit for the current road, or a
   NO DATA sign when OSM has none recorded. The rail's GNav item is the
-  second map app: it opens the real Google Maps web (live traffic,
-  Google places) through the phone bridge's browser — the separate,
-  unbridged WebView, like the YouTube tile — falling back to a new
-  browser tab where there is no bridge. Home keeps this page's own
+  second map app: a screen inside the dashboard with Google Maps
+  embedded in a frame (Google's keyless output=embed endpoint — the
+  plain maps page refuses framing, and handing its URL to the phone
+  bridge or window.open left the dashboard for the Google Maps app
+  instead of loading in this WebView). Home keeps this page's own
   map; GNav never replaces it. Raster tiles are plain images, so the map needs no
   WebGL and no web workers, both of which the hosted-page webview blocked
   for the old MapLibre build ("Map could not load" on the phone). The
@@ -89,7 +90,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 /* The scaled stage must not swallow pointer events meant for the map:
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
-.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .test-panel, .map-controls{ pointer-events:auto; }
+.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .test-panel, .map-controls, #gnavScreen{ pointer-events:auto; }
 .top-right, .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -384,6 +385,37 @@ body.rail-labels .eta-chip{ left:1292px; }
   max-width:80%; text-align:center; box-shadow:0 14px 30px rgba(0,0,0,.3); }
 .toast.show{ opacity:1; transform:translate(-50%, 0); }
 
+/* GNav screen — Google Maps embedded INSIDE the dashboard, to the
+   right of the rail (same offsets as the other floating chrome, so it
+   follows the rail mode). The frame fills the panel under a slim bar
+   carrying GNav's own search; the rail stays live on the left, and
+   tapping Home closes the screen. z-index sits above the Home chrome
+   (pills z-20/30) and below the rail wrap (z-40) and test panel (50). */
+.gnav-screen{ position:absolute; top:26px; bottom:26px; right:26px; left:160px; z-index:35;
+  display:flex; flex-direction:column; overflow:hidden;
+  background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:30px;
+  box-shadow:0 18px 44px rgba(0,0,0,.55); }
+body.rail-labels .gnav-screen{ left:324px; }
+.gnav-bar{ flex:none; display:flex; align-items:center; gap:16px; padding:16px 20px;
+  border-bottom:1px solid var(--line-soft); }
+.gnav-pin{ width:46px; height:46px; border-radius:14px; background:rgba(255,255,255,.06);
+  display:flex; align-items:center; justify-content:center; color:var(--grn-bright); flex:none; }
+.gnav-title{ font-size:24px; font-weight:800; white-space:nowrap; }
+.gnav-search{ flex:1; min-width:0; display:flex; align-items:center; gap:12px;
+  background:rgba(255,255,255,.06); border:1px solid var(--line); border-radius:999px; padding:0 10px 0 24px; height:58px; }
+.gnav-search input{ flex:1; min-width:0; border:none; background:none; font:inherit; font-size:21px; font-weight:600; color:#fff; outline:none; }
+.gnav-search input::placeholder{ color:var(--mut); }
+.gnav-search .go{ width:44px; height:44px; border-radius:50%; background:var(--grn); color:var(--on-accent);
+  display:flex; align-items:center; justify-content:center; flex:none; }
+.gnav-close{ flex:none; padding:14px 22px; border-radius:999px; border:1.5px solid var(--line);
+  font-size:19px; font-weight:800; color:#fff; }
+.gnav-frame-wrap{ flex:1; position:relative; background:#17181a; }
+.gnav-frame{ position:absolute; inset:0; width:100%; height:100%; border:0; display:block; background:#17181a; }
+.gnav-note{ position:absolute; left:50%; top:22px; transform:translateX(-50%); z-index:2;
+  background:rgba(23,24,28,.92); border:1px solid var(--line); border-radius:999px;
+  padding:12px 22px; font-size:18px; font-weight:700; color:var(--mut); white-space:nowrap;
+  pointer-events:none; }
+
 /* Test controls panel (hosted test only — the real Settings screen comes later) */
 .test-panel{ position:absolute; left:160px; bottom:30px; z-index:50; width:520px; padding:22px 24px;
   background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:24px;
@@ -552,6 +584,26 @@ body.rail-labels .test-panel{ left:324px; }
         <span class="bp" id="bpBatt">Phone --%</span>
         <span class="bp" id="bpLink">Bridge</span>
       </div>
+
+      <!-- GNav screen: Google Maps embedded inside the dashboard
+           (see the GNav note in the script). Hidden until the rail's
+           GNav item is tapped; the frame's src is set on first open. -->
+      <section class="gnav-screen" id="gnavScreen" hidden aria-label="GNav — Google Maps">
+        <div class="gnav-bar">
+          <span class="gnav-pin" id="gnavPin"></span>
+          <span class="gnav-title">GNav</span>
+          <form class="gnav-search" id="gnavForm" role="search" aria-label="Search Google Maps">
+            <input id="gnavInput" type="text" placeholder="Search Google Maps" autocomplete="off" aria-label="Search Google Maps">
+            <button class="go" id="gnavGo" type="submit" aria-label="Search"></button>
+          </form>
+          <button class="gnav-close" id="gnavClose" type="button">Back to Home</button>
+        </div>
+        <div class="gnav-frame-wrap">
+          <div class="gnav-note" id="gnavNote">Loading Google Maps…</div>
+          <iframe class="gnav-frame" id="gnavFrame" title="Google Maps" loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>
+        </div>
+      </section>
 
       <!-- Test controls (hosted test only) -->
       <div class="test-panel" id="testPanel" hidden>
@@ -910,38 +962,54 @@ body.rail-labels .test-panel{ left:324px; }
   }
   rail.addEventListener('scroll', updateRailHint);
   buildRail();
-  /* ---------- GNav: the second map app — Google Maps web ----------
-     Home is this page's own map and stays exactly as it is. GNav
-     opens the real Google Maps web site, which is where Google's
-     live traffic and place data live; no embed or API key can bring
-     that inside this page. In the car it opens through the phone
-     bridge's browser — a separate, unbridged WebView, the same way
-     the YouTube tile opens youtube.com — so Google's own UI, sign-in
-     and all, runs there untouched. In this hosted test there is no
-     bridge browser (the mock's openBrowser returns false), so it
-     falls back to a new browser tab. Either way the dashboard stays
-     on Home underneath: GNav is a trip out, not a screen swap. */
-  var GNAV_URL='https://www.google.com/maps';
-  function openGNav(){
-    var viaBridge=false;
-    try { viaBridge=!!PhoneBridge.openBrowser(GNAV_URL); } catch(e){ viaBridge=false; }
-    if(viaBridge){
-      toast('Opening Google Maps…');
-      return true;
+  /* ---------- GNav: the second map app — Google Maps, embedded ----------
+     Home is this page's own map and stays exactly as it is. GNav is
+     a real screen inside the dashboard: Google Maps loaded in a
+     frame in the panel right of the rail, so it renders INSIDE this
+     WebView. The previous build handed the google.com/maps URL to
+     the phone bridge's browser, falling back to window.open — on the
+     phone both leave the dashboard (the URL opens the Google Maps
+     app / another browser) instead of loading here, which is exactly
+     what the user reported. The plain google.com/maps page also
+     refuses to be framed (X-Frame-Options), so the frame loads
+     Google's keyless embed endpoint — the same map with Google's
+     places and traffic layer — via ?q=<place>&output=embed; GNav's
+     own search bar re-points the frame at a new place. The frame src
+     is set on first open only, so page load never touches Google.
+     Tapping Home (or the Back button) closes the screen; the frame
+     keeps its place while hidden. */
+  var GNAV_EMBED='https://www.google.com/maps?output=embed&q=';
+  var gnavLoaded=false;
+  function gnavUrl(q){ return GNAV_EMBED + encodeURIComponent(q || 'Phnom Penh'); }
+  function showGNav(){
+    var scr=$('gnavScreen');
+    if(!gnavLoaded){
+      gnavLoaded=true;
+      $('gnavFrame').src=gnavUrl('');
     }
-    var w=null;
-    try { w=window.open(GNAV_URL, '_blank'); } catch(e){ w=null; }
-    if(w){
-      toast('Opening Google Maps…');
-      return true;
-    }
-    toast('Google Maps opens in the car browser — this test page cannot open it here');
-    return false;
+    scr.hidden=false;
+    markRail('nav');
   }
+  function hideGNav(){ $('gnavScreen').hidden=true; }
+  function gnavSearch(q){
+    q=(q||'').replace(/^\s+|\s+$/g,'');
+    if(!q) return;
+    $('gnavNote').hidden=false;
+    $('gnavNote').textContent='Loading Google Maps…';
+    $('gnavFrame').src=gnavUrl(q);
+  }
+  $('gnavPin').innerHTML=IC.pin;
+  $('gnavGo').innerHTML=IC.arrow;
+  $('gnavFrame').addEventListener('load', function(){ $('gnavNote').hidden=true; });
+  $('gnavForm').addEventListener('submit', function(ev){
+    ev.preventDefault(); gnavSearch($('gnavInput').value);
+  });
+  $('gnavClose').addEventListener('click', function(){ hideGNav(); markRail('home'); });
   function onRailTap(id, name){
-    if(id==='home'){ markRail('home'); return; }
+    if(id==='home'){ hideGNav(); markRail('home'); return; }
+    if(id==='nav'){ showGNav(); return; }
+    hideGNav();
     markRail(id);
-    if(id==='nav'){ openGNav(); setTimeout(function(){ markRail('home'); }, 2600); return; }
     toast(name + ' — coming in a later build');
     setTimeout(function(){ markRail('home'); }, 2600);
   }
@@ -1872,7 +1940,8 @@ body.rail-labels .test-panel{ left:324px; }
     getMenuOrder:function(){ return menuOrder.slice(); },
     setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); },
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
-    gnavUrl:function(){ return GNAV_URL; }, openGNav:openGNav,
+    gnavUrl:gnavUrl, openGNav:showGNav,
+    gnavVisible:function(){ return !$('gnavScreen').hidden; },
     bearingDeg:function(){ return bearing; }, setBearing:setBearing,
     routeInfo:function(){ return { routes:routesData.length, active:activeRouteIdx,
       stops:stops.map(function(s){ return s.name; }), dest:navDest? navDest.name : null }; },
