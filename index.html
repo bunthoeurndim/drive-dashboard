@@ -5,7 +5,7 @@
   Map: Leaflet (vendored in assets/, no CDN script) + key-free Esri
   raster tiles in three modes — Road (World Dark Gray base + reference
   labels), Satellite (World Imagery), Both (imagery + road/label
-  overlays). Raster tiles are plain images, so the map needs no
+  overlays; Both is the default view). Raster tiles are plain images, so the map needs no
   WebGL and no web workers, both of which the hosted-page webview blocked
   for the old MapLibre build ("Map could not load" on the phone). The
   previous CARTO dark tiles now come back watermarked "API KEY
@@ -94,8 +94,15 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 /* Zoom / centre / basemap-mode are custom dashboard chrome (see
    .map-controls below), not Leaflet's stock control, so they live in
    the scaled stage and stay aligned with the other cards at any size. */
-.leaflet-control-attribution{ background:rgba(20,20,22,.72) !important; color:#8b8f8a !important; font-size:11px !important; }
-.leaflet-control-attribution a{ color:#8b8f8a !important; }
+/* The map's own footer (Leaflet attribution): small and unobtrusive at
+   the map's bottom edge. The map layer is unscaled, so a fixed pixel
+   size would stay native while every dashboard label shrinks with the
+   fit — on the phone it read as oversized. fit() therefore publishes
+   the dashboard scale as --attr-scale on the map layer and this footer
+   scales with the dashboard (7px floor so the credit stays legible). */
+.leaflet-control-attribution{ background:rgba(14,14,16,.5) !important; color:#6d716c !important;
+  font-size:max(7px, calc(12px * var(--attr-scale, 1))) !important; line-height:1.5 !important; padding:0 6px !important; }
+.leaflet-control-attribution a{ color:#6d716c !important; }
 /* Map load status / retry chip (shown only while loading or after a
    failure). Lives in the stage, above the media card — inside the map
    layer it painted underneath the stage chrome and got covered. */
@@ -299,13 +306,14 @@ body.rail-labels .test-panel{ left:324px; }
 /* Menu order editor: one row per screen, drag by the handle. */
 .mo-list{ margin-top:12px; display:flex; flex-direction:column; gap:8px; max-height:384px; overflow-y:auto; padding-right:4px; }
 .mo-row{ display:flex; align-items:center; gap:12px; padding:9px 12px; background:rgba(255,255,255,.05);
-  border:1px solid var(--line-soft); border-radius:14px; font-size:17px; font-weight:700; color:#fff; }
+  border:1px solid var(--line-soft); border-radius:14px; font-size:17px; font-weight:700; color:#fff;
+  user-select:none; -webkit-user-select:none; }
 .mo-row .mo-num{ width:24px; flex:none; color:var(--dim); font-weight:800; text-align:right; }
 .mo-row .mo-ic{ width:34px; height:34px; flex:none; display:flex; align-items:center; justify-content:center;
   border-radius:10px; background:rgba(255,255,255,.06); color:var(--mut); }
 .mo-row .mo-ic svg{ width:22px; height:22px; }
 .mo-row .mo-name{ flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.mo-handle{ flex:none; width:38px; height:38px; display:flex; align-items:center; justify-content:center;
+.mo-handle{ flex:none; width:56px; height:46px; display:flex; align-items:center; justify-content:center;
   color:var(--dim); cursor:grab; touch-action:none; border-radius:10px; }
 .mo-handle:active{ cursor:grabbing; }
 .mo-handle-off{ cursor:default; }
@@ -381,9 +389,9 @@ body.rail-labels .test-panel{ left:324px; }
       <!-- Map controls: basemap mode, zoom, centre on current location -->
       <div class="map-controls" aria-label="Map controls">
         <div class="mc-modes" role="group" aria-label="Map mode">
-          <button type="button" data-map-mode="road" class="on">Road</button>
+          <button type="button" data-map-mode="road">Road</button>
           <button type="button" data-map-mode="sat">Satellite</button>
-          <button type="button" data-map-mode="both">Both</button>
+          <button type="button" data-map-mode="both" class="on">Both</button>
         </div>
         <div class="mc-zoom">
           <button type="button" id="mcZoomIn" aria-label="Zoom in">+</button>
@@ -602,6 +610,12 @@ body.rail-labels .test-panel{ left:324px; }
       left += cx-(r.left+r.right)/2;
       top  += cy-(r.top+r.bottom)/2;
     }
+    /* The map layer is unscaled, so its own footer (the Leaflet
+       attribution) would stay native-size while every dashboard
+       label shrinks with this fit — on the phone it read as
+       oversized next to the dashboard text. Publish the fit scale
+       so the attribution CSS scales the footer with the dashboard. */
+    try { mf.style.setProperty('--attr-scale', String(Math.round(s*1000)/1000)); } catch(e){}
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
       corrected:corrected,
       mode:(Math.abs(box.w/box.h-2)<0.02 ? 'design' : 'responsive') };
@@ -813,10 +827,16 @@ body.rail-labels .test-panel{ left:324px; }
   /* ---------- Menu order editor: drag rows to reorder the rail ----------
      Pointer-based dragging (works with touch and mouse — HTML5
      drag-and-drop does not fire on touchscreens). The dragged row
-     follows the pointer; crossing a neighbour's slot swaps them live.
-     Settings is rendered pinned at the end with no handle and can
-     never be moved or overtaken. The order lives in menuOrder for the
-     session and the rail rebuilds from it on every drop. */
+     follows the pointer; when its rendered centre crosses a
+     neighbour's centre they swap live, at most one swap per frame.
+     Move/up listeners live on window for the duration of a drag —
+     the previous build used setPointerCapture on the handle and
+     re-inserted the row mid-drag, which on the phone left the drag
+     stuck against a moved node: the row never dropped and the app
+     appeared frozen. Settings is rendered pinned at the end with no
+     handle and can never be moved or overtaken. The order lives in
+     menuOrder for the session and the rail rebuilds from it on
+     every drop. */
   var moList=$('menuOrderList');
   function moRow(id, idx, pinned){
     var s=SCREEN_DEFS[id];
@@ -857,42 +877,75 @@ body.rail-labels .test-panel{ left:324px; }
     var handle=row.querySelector('.mo-handle');
     var drag=null;
     handle.addEventListener('pointerdown', function(e){
+      if(drag) return;
+      if(e.button!==undefined && e.button>0) return;
       e.preventDefault();
       var rect=row.getBoundingClientRect();
       var scale=(row.offsetHeight>0)? rect.height/row.offsetHeight : 1;
-      drag={ startY:e.clientY, scale:scale, slot:(row.offsetHeight+8)*scale };
+      if(!(scale>0) || !isFinite(scale)) scale=1;
+      drag={ startY:e.clientY, y:e.clientY, scale:scale, raf:0 };
       row.classList.add('dragging');
-      try { handle.setPointerCapture(e.pointerId); } catch(err){}
+      /* Window listeners, not setPointerCapture on the handle: the
+         capture version re-inserted the row mid-drag and the drag
+         never released on the phone (see the section note above).
+         Window listeners see every move and the release wherever
+         they happen, so the drag always ends. */
+      window.addEventListener('pointermove', onDragMove, { passive:false });
+      window.addEventListener('pointerup', endDrag);
+      window.addEventListener('pointercancel', endDrag);
     });
-    handle.addEventListener('pointermove', function(e){
+    function onDragMove(e){
       if(!drag) return;
-      var dy=e.clientY-drag.startY;
-      row.style.transform='translateY('+(dy/drag.scale)+'px)';
+      e.preventDefault();
+      drag.y=e.clientY;
+      if(drag.raf) return;
+      drag.raf=requestAnimationFrame(applyDragMove);
+    }
+    function applyDragMove(){
+      if(!drag) return;
+      drag.raf=0;
+      row.style.transform='translateY('+((drag.y-drag.startY)/drag.scale)+'px)';
+      /* Swap only when the dragged row's rendered centre crosses a
+         neighbour's centre, then compensate startY by that
+         neighbour's slot (row height + the list's 8px gap, in client
+         px) so the row stays exactly under the finger: the same
+         pointer position can never trigger the reverse swap, so the
+         list cannot oscillate or run away. */
+      var r=row.getBoundingClientRect();
+      var cy=(r.top+r.bottom)/2;
       var prev=row.previousElementSibling;
-      if(prev && dy < -drag.slot/2){
-        moList.insertBefore(row, prev);
-        drag.startY-=drag.slot;
-        row.style.transform='translateY('+((e.clientY-drag.startY)/drag.scale)+'px)';
-        renumberMoList();
-        return;
+      if(prev){
+        var pr=prev.getBoundingClientRect();
+        if(cy < (pr.top+pr.bottom)/2){
+          moList.insertBefore(row, prev);
+          drag.startY-=(pr.height+8*drag.scale);
+          row.style.transform='translateY('+((drag.y-drag.startY)/drag.scale)+'px)';
+          renumberMoList();
+          return;
+        }
       }
       var next=row.nextElementSibling;
-      if(next && next.dataset.id!==PINNED_LAST && dy > drag.slot/2){
-        moList.insertBefore(row, next.nextElementSibling);
-        drag.startY+=drag.slot;
-        row.style.transform='translateY('+((e.clientY-drag.startY)/drag.scale)+'px)';
-        renumberMoList();
+      if(next && next.dataset.id!==PINNED_LAST){
+        var nr=next.getBoundingClientRect();
+        if(cy > (nr.top+nr.bottom)/2){
+          moList.insertBefore(row, next.nextElementSibling);
+          drag.startY+=(nr.height+8*drag.scale);
+          row.style.transform='translateY('+((drag.y-drag.startY)/drag.scale)+'px)';
+          renumberMoList();
+        }
       }
-    });
+    }
     function endDrag(){
       if(!drag) return;
+      if(drag.raf){ cancelAnimationFrame(drag.raf); }
       drag=null;
+      window.removeEventListener('pointermove', onDragMove);
+      window.removeEventListener('pointerup', endDrag);
+      window.removeEventListener('pointercancel', endDrag);
       row.classList.remove('dragging');
       row.style.transform='';
       commitMenuOrder();
     }
-    handle.addEventListener('pointerup', endDrag);
-    handle.addEventListener('pointercancel', endDrag);
   }
   $('tpResetOrder').addEventListener('click', function(){
     menuOrder=DEFAULT_ORDER.slice();
@@ -1034,7 +1087,7 @@ body.rail-labels .test-panel{ left:324px; }
   var map=null, mapReady=false, routeGroup=null, routeMainLine=null;
   var locGroup=null, locMarker=null, locHalo=null;
   var roadBase=null, roadRef=null, satBase=null, satRoads=null;
-  var mapMode='road';
+  var mapMode='both'; /* Both is the default view (Naomi's pick) */
   function accentColor(){
     var v=getComputedStyle(document.documentElement).getPropertyValue('--grn').trim();
     return v || '#2fbf9a';
@@ -1147,8 +1200,12 @@ body.rail-labels .test-panel{ left:324px; }
       { maxZoom:18, attribution:'© Esri, Maxar, Earthstar Geographics' }));
     satRoads=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
       { maxZoom:18 });
+      /* Start zoomed out to a city overview (z11, was z13): at
+         street-level zoom the labels baked into the tiles read
+         oversized next to the scaled dashboard chrome. Zooming in
+         stays one tap away on the map controls. */
       map=L.map('map', { zoomControl:false, attributionControl:true })
-        .setView(HOME_LATLNG, 13);
+        .setView(HOME_LATLNG, 11);
       /* Drop the "Leaflet" prefix link: at phone size it lands under
          the media card and can't be tapped; the Esri credit stays. */
       if(map.attributionControl) map.attributionControl.setPrefix(false);

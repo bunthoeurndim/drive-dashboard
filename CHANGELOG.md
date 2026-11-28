@@ -101,3 +101,18 @@
   and a short ladder after load.
 - Test controls now include a "Screen fit" readout showing measured screen
   size, dashboard scale, and whether it fits — verifiable on the device itself.
+
+## 2026-11-29 — v0.3.3 (map zoom/footer, Both default, drag freeze fix)
+
+- Map now opens at city-overview zoom z11 (was street-level z13), so city
+  labels baked into the tiles read at a normal size.
+- Map's own footer (Leaflet attribution bar) now scales with the dashboard
+  fit and sits small and dim at the map's bottom edge instead of staying
+  native-size while everything else shrinks. Dashboard media/speed pills
+  left unchanged.
+- Road / Satellite / Both selector now defaults to Both (satellite +
+  road/label overlays).
+- Menu-order drag rewritten: no longer uses pointer capture on the handle
+  (which left the drag stuck and the app appearing frozen on the phone);
+  moves handled on window listeners with one centre-crossing swap per frame;
+  drag handle enlarged 38x38 -> 56x46.
