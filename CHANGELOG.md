@@ -68,3 +68,19 @@
 - Rail is the only scrolling element, with a slim visible scrollbar plus a
   fade-and-chevron "Scroll" cue at its bottom edge when more items sit below.
 - Map loading/retry chip moved above the media card so it can no longer be covered.
+
+## 2026-11-29 — v0.3.1 (responsive fit validation)
+
+- Fit is now validated and responsive instead of trusting two different
+  screen heights. The page measures the actually-visible screen
+  (visualViewport, minus notch safe-area insets): if the screen matches the
+  1920x960 design shape it is kept exactly; on any other screen the dashboard
+  fits dynamically to that screen.
+- Stage and map layer are now positioned from that one measured box —
+  previously the stage was centred from the body's 100dvh height while the
+  map was positioned from window.innerHeight, and when those disagree on a
+  phone the map slid off the layout and past the visible screen.
+- After every fit the page reads the rendered layout back and checks the
+  stage sits fully inside the visible box and the map box equals the stage
+  box; it refits on resize, rotation, visual-viewport changes, page show,
+  and as the host shell settles after load.

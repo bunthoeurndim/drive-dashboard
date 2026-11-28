@@ -10,9 +10,14 @@
   for the old MapLibre build ("Map could not load" on the phone). The
   previous CARTO dark tiles now come back watermarked "API KEY
   REQUIRED", so they were replaced. Nominatim search,
-  OSRM routing, live Open-Meteo weather. The dashboard contain-fits the
-  viewport exactly (never scrolls); the map layer is sized to the
-  stage's box so map and chrome share one layout. The phone is FAKE: assets/mock-bridge.js implements
+  OSRM routing, live Open-Meteo weather. The dashboard never scrolls:
+  at run time the page validates the viewing screen against the
+  1920x960 design — a screen matching the design's 2:1 shape keeps the
+  design exactly; any other screen gets a dynamic contain-fit. Stage
+  and map layer are both positioned from ONE measured visible-viewport
+  box (visualViewport, minus safe-area insets) and the fit is read
+  back and checked after every resize, so neither layer can spill
+  past the visible screen or drift apart. The phone is FAKE: assets/mock-bridge.js implements
   the window.AndroidBridge contract with simulated battery/GPS/media data,
   labelled MOCK BRIDGE on screen. Nothing here talks to a car; merging
   into AionLink happens only after this Home is approved.
@@ -46,13 +51,21 @@
 [hidden]{ display:none !important; }
 html,body{ margin:0; padding:0; height:100%; overflow:hidden; }
 body{ font-family:var(--font); background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
-  display:flex; align-items:center; justify-content:center; height:100dvh; }
+  height:100dvh; }
 button{ font-family:inherit; cursor:pointer; border:none; background:none; color:inherit; }
 button:active{ transform:scale(.96); }
 button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px; border-radius:8px; }
 
-/* Stage: fixed 1920x960, scaled by JS fit() */
-.stage-wrap{ position:relative; overflow:hidden; background:transparent; z-index:1; flex:none; }
+/* Stage: fixed 1920x960 design, positioned + scaled by JS fit() from the
+   same measured visible-viewport box as the map layer (see fit()). It is
+   NOT centred by the body: flex centring used 100dvh while the map used
+   window.innerHeight, and on phones those two heights disagree, which
+   slid the map off the chrome. */
+.stage-wrap{ position:fixed; left:0; top:0; overflow:hidden; background:transparent; z-index:1; }
+/* Safe-area probe: lets fit() read env(safe-area-inset-*) as pixels. */
+#safeProbe{ position:fixed; left:0; top:0; width:0; height:0; visibility:hidden; pointer-events:none;
+  padding-top:env(safe-area-inset-top, 0px); padding-right:env(safe-area-inset-right, 0px);
+  padding-bottom:env(safe-area-inset-bottom, 0px); padding-left:env(safe-area-inset-left, 0px); }
 .stage{ position:absolute; top:0; left:0; width:1920px; height:960px; transform-origin:top left; }
 .dash{ position:absolute; inset:0; overflow:hidden; background:transparent; color:var(--txt); }
 
@@ -63,13 +76,14 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 .top-right, .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
-/* Map layer — OUTSIDE the CSS-transform-scaled stage, but sized by fit()
-   to the stage's exact rendered box, so the map and the dashboard chrome
-   share one layout. Map libraries compute pointer coordinates in
-   untransformed layout pixels, so a map inside the scaled stage
-   pans/zooms with the wrong maths (at phone scale a full swipe moved
-   the map ~1/5 of the swipe); in this untransformed layer the drag
-   maths is exact. */
+/* Map layer — OUTSIDE the CSS-transform-scaled stage, but positioned by
+   fit() to the stage's exact box (same left/top/width/height, from the
+   same measured visible viewport), so the map and the dashboard chrome
+   share one layout and neither can extend past the visible screen. Map
+   libraries compute pointer coordinates in untransformed layout pixels,
+   so a map inside the scaled stage pans/zooms with the wrong maths (at
+   phone scale a full swipe moved the map ~1/5 of the swipe); in this
+   untransformed layer the drag maths is exact. */
 .map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; }
 .map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
 #map{ position:absolute; inset:0; background:transparent; z-index:1; }
@@ -297,6 +311,7 @@ body.rail-labels .test-panel{ left:324px; }
 </style>
 </head>
 <body>
+<div id="safeProbe" aria-hidden="true"></div>
 <!-- Map layer: OUTSIDE the scaled stage but sized by fit() to the stage's
      exact box, so the map's pointer maths stays exact and the map shares
      the dashboard's layout (see the .map-fixed note in the CSS). -->
@@ -469,31 +484,88 @@ body.rail-labels .test-panel{ left:324px; }
     return Math.floor(min / 60) + " h " + (min % 60) + " min";
   }
 
-  /* ---------- Stage scaling ---------- */
+  /* ---------- Stage scaling: validated responsive fit ----------
+     The dashboard is drawn once at 1920x960 (the car display — the
+     desired screen). At run time the page VALIDATES the viewing
+     screen against that design:
+       - a screen whose shape matches the design (2:1) keeps the
+         design as-is: the fit fills it exactly, nothing rescaled
+         away, nothing cut off;
+       - any other screen gets a DYNAMIC fit: the dashboard is
+         contain-fit to the actual viewing screen.
+     Both the stage and the map layer are positioned from ONE measured
+     visible-viewport box, and after every fit the result is read back
+     and checked: the rendered stage must sit fully inside the visible
+     box and the map box must equal the stage box.
+     (What was wrong before: the stage was centred by the flex body at
+     height:100dvh while fit() positioned the map from
+     window.innerHeight. On a phone those two heights disagree —
+     browser chrome showing/hiding, or a host webview reporting a
+     taller area than it actually shows — so the map layer slid off
+     the dashboard's layout and past the visible screen, taking the
+     footer chrome with it. One box, measured from the visual
+     viewport, removes the whole class of mismatch.) */
+  var DESIGN_W=1920, DESIGN_H=960;
+  var lastFit={ scale:1, mode:'design', valid:true, vw:0, vh:0 };
+  function safeAreaInsets(){
+    var el=$('safeProbe'); if(!el) return { top:0, right:0, bottom:0, left:0 };
+    var cs=getComputedStyle(el);
+    function px(v){ var n=parseFloat(v); return isNaN(n) ? 0 : n; }
+    return { top:px(cs.paddingTop), right:px(cs.paddingRight),
+             bottom:px(cs.paddingBottom), left:px(cs.paddingLeft) };
+  }
+  /* The visible box: visualViewport first — it is the part of the
+     screen the user can actually see, so browser bars and host-shell
+     chrome that shrink the visible area are already subtracted.
+     Falls back to window.inner*, then the document's layout size. */
+  function visibleBox(){
+    var vv=window.visualViewport, w=0, h=0, ox=0, oy=0;
+    if(vv && vv.width>0 && vv.height>0){ w=vv.width; h=vv.height; ox=vv.offsetLeft||0; oy=vv.offsetTop||0; }
+    if(!(w>0 && h>0)){ w=window.innerWidth||0; h=window.innerHeight||0; ox=0; oy=0; }
+    if(!(w>0 && h>0)){ var de=document.documentElement; w=de.clientWidth||DESIGN_W; h=de.clientHeight||DESIGN_H; ox=0; oy=0; }
+    var sa=safeAreaInsets();
+    return { x:ox+sa.left, y:oy+sa.top,
+             w:Math.max(50, w-sa.left-sa.right), h:Math.max(50, h-sa.top-sa.bottom),
+             rawW:w, rawH:h };
+  }
   function fit(){
-    /* The dashboard fits the viewport exactly: contain-fit on BOTH axes,
-       so it never scrolls and never overflows. The map layer is then
-       sized to the stage's rendered box, so map and chrome share one
-       layout. (Before, the stage was scaled from width alone while the
-       map filled the whole viewport — on screens wider than 2:1 the
-       stage's bottom chrome fell off the bottom edge and the map's own
-       controls/attribution floated mid-screen, off the layout.) */
-    var vw=window.innerWidth||1920, vh=window.innerHeight||960;
-    var s=Math.min(vw/1920, vh/960);
-    var w=$('stageWrap');
+    var box=visibleBox();
+    var s=Math.min(box.w/DESIGN_W, box.h/DESIGN_H);
+    if(!(s>0) || !isFinite(s)) s=1;
+    var w=DESIGN_W*s, h=DESIGN_H*s;
+    var left=box.x+(box.w-w)/2, top=box.y+(box.h-h)/2;
+    var wrap=$('stageWrap'), mf=$('mapFixed');
+    wrap.style.left=left+'px'; wrap.style.top=top+'px';
+    wrap.style.width=w+'px'; wrap.style.height=h+'px';
     $('stage').style.transform='scale('+s+')';
-    w.style.width=(1920*s)+'px';
-    w.style.height=(960*s)+'px';
-    var mf=$('mapFixed');
-    mf.style.left=((vw-1920*s)/2)+'px';
-    mf.style.top=((vh-960*s)/2)+'px';
-    mf.style.width=(1920*s)+'px';
-    mf.style.height=(960*s)+'px';
+    mf.style.left=left+'px'; mf.style.top=top+'px';
+    mf.style.width=w+'px'; mf.style.height=h+'px';
     mf.style.right='auto'; mf.style.bottom='auto';
+    /* Validation, read back from the rendered layout: the stage must
+       lie fully inside the visible box, and the map layer must match
+       the stage box exactly — otherwise map and chrome have drifted
+       apart again and the fit is not trustworthy. */
+    var valid=true;
+    try {
+      var r=wrap.getBoundingClientRect(), mr=mf.getBoundingClientRect(), tol=2.5;
+      if(r.left<box.x-tol || r.top<box.y-tol ||
+         r.right>box.x+box.w+tol || r.bottom>box.y+box.h+tol) valid=false;
+      if(Math.abs(mr.left-r.left)>1.5 || Math.abs(mr.top-r.top)>1.5 ||
+         Math.abs(mr.width-r.width)>1.5 || Math.abs(mr.height-r.height)>1.5) valid=false;
+    } catch(e){ valid=false; }
+    lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid,
+      mode:(Math.abs(box.w/box.h-2)<0.02 ? 'design' : 'responsive') };
     if(map){ try { map.invalidateSize(); } catch(e){} }
     updateRailHint();
   }
   window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function(){ fit(); setTimeout(fit, 350); });
+  if(window.visualViewport) window.visualViewport.addEventListener('resize', fit);
+  window.addEventListener('pageshow', fit);
+  /* Host shells (the Muse webview, the in-car WebView) can settle
+     their size a beat after first paint; refit shortly after load so
+     a late resize is never missed. */
+  window.addEventListener('load', function(){ fit(); setTimeout(fit, 300); setTimeout(fit, 1000); });
 
   /* ---------- Toast ---------- */
   var toastTimer=null;
@@ -1178,6 +1250,8 @@ body.rail-labels .test-panel{ left:324px; }
     setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); },
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
     railHintVisible:function(){ return !$('railHint').classList.contains('off'); },
+    fitInfo:function(){ return { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, vw:lastFit.vw, vh:lastFit.vh }; },
+    refit:fit,
     mapStatus:function(){ return mapStatus; }, retryMap:initMap,
     mapCenter:function(){ if(!(mapReady && map)) return null; var c=map.getCenter(); return [c.lng, c.lat]; },
     isRouteActive:function(){ return routeActive; } };
