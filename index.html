@@ -2,10 +2,13 @@
 <!--
   Night Map — Home, hosted as a web page for testing (not a file download).
   Dark map-first Home at 1920x960, phone-only data, Home screen only.
-  Map: Leaflet (vendored in assets/, no CDN script) + CARTO dark raster
-  tiles — raster tiles are plain images, so the map needs no WebGL and no
-  web workers, both of which the hosted-page webview blocked for the old
-  MapLibre build ("Map could not load" on the phone). Nominatim search,
+  Map: Leaflet (vendored in assets/, no CDN script) + Esri World Dark
+  Gray raster tiles — raster tiles are plain images, so the map needs no
+  WebGL and no web workers, both of which the hosted-page webview blocked
+  for the old MapLibre build ("Map could not load" on the phone). Esri's
+  dark-gray basemap needs no API key; the previous CARTO dark tiles now
+  come back watermarked "API KEY REQUIRED", so they were replaced (base
+  streets layer + its transparent reference layer for labels). Nominatim search,
   OSRM routing, live Open-Meteo weather. The phone is FAKE: assets/mock-bridge.js implements
   the window.AndroidBridge contract with simulated battery/GPS/media data,
   labelled MOCK BRIDGE on screen. Nothing here talks to a car; merging
@@ -664,13 +667,18 @@ body.rail-labels .test-panel{ left:324px; }
   renderMediaFromBridge();
   setInterval(renderMediaFromBridge, 1000);
 
-  /* ---------- Map: Leaflet + CARTO dark raster tiles; schematic SVG fallback ----------
+  /* ---------- Map: Leaflet + Esri dark-gray raster tiles; schematic SVG fallback ----------
      Leaflet renders tiles as plain <img> elements: no WebGL, no web
      workers, and the library itself is vendored in assets/. The previous
      MapLibre build never finished loading inside the hosted-page webview
      on the phone (its CDN script + blob workers + WebGL are blocked
      there), which is why the chip said "Map could not load" while the
-     rest of the page — weather included — worked fine. */
+     rest of the page — weather included — worked fine.
+     Tile source: Esri World Dark Gray (base + reference/labels overlay).
+     It is a key-free dark raster service. CARTO's dark_all endpoint —
+     used before — now returns tiles watermarked "API KEY REQUIRED"
+     (verified: the tile image itself carries the watermark), so it can
+     no longer be used without an account key we do not have. */
   var HOME_LL=[104.92, 11.55]; /* [lng, lat], as the routing code below uses */
   var HOME_LATLNG=[11.55, 104.92];
   var map=null, mapReady=false, routeGroup=null, routeMainLine=null;
@@ -718,9 +726,12 @@ body.rail-labels .test-panel{ left:324px; }
       if(pendingDest){ var d=pendingDest; pendingDest=null; showDestPoint(d[0], d[1]); }
     }
     function makeBaseLayer(){
-      var layer=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-        { maxZoom:20, subdomains:'abcd',
-          attribution:'© OpenStreetMap contributors © CARTO' });
+      /* Esri World Dark Gray base: dark streets, no API key, no
+         watermark. Native tiles stop at z16, so maxNativeZoom lets
+         Leaflet upscale them when the driver zooms further in. */
+      var layer=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom:18, maxNativeZoom:16,
+          attribution:'© Esri, HERE, Garmin, OpenStreetMap contributors' });
       layer.on('tileload', function(){ tilesLoaded++; if(tilesLoaded>=2) markLive(); });
       layer.on('tileerror', function(){
         tileErrors++;
@@ -731,6 +742,12 @@ body.rail-labels .test-panel{ left:324px; }
       });
       return layer;
     }
+    function makeLabelLayer(){
+      /* Transparent companion layer carrying the place and street
+         labels for the dark-gray base above. */
+      return L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',
+        { maxZoom:18, maxNativeZoom:16 });
+    }
     try {
       map=L.map('map', { zoomControl:false, attributionControl:true })
         .setView(HOME_LATLNG, 13);
@@ -738,6 +755,7 @@ body.rail-labels .test-panel{ left:324px; }
       routeGroup=L.layerGroup().addTo(map);
       baseLayer=makeBaseLayer();
       baseLayer.addTo(map);
+      makeLabelLayer().addTo(map);
     } catch(e){ setMapStatus('failed'); return; }
     clearTimeout(mapLoadTimer);
     mapLoadTimer=setTimeout(function(){ if(!mapReady) setMapStatus('failed'); }, 12000);

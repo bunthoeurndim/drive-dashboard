@@ -18,3 +18,10 @@
 - Map loading is no longer silent: "Map loading…" chip, then
   "Map could not load — check connection" + Retry button on failure.
 - Docs: logic and conditions for all 14 screens in `docs/logic-and-conditions.pdf`.
+
+## 2026-11-28 — v0.1.1 (map tiles)
+
+- CARTO dark tiles now return "API KEY REQUIRED" watermarks on every tile,
+  so the tile provider was swapped to Esri World Dark Gray Base + Reference
+  labels — key-free, dark, no watermark. Leaflet engine unchanged.
+  Direction draw (OSRM route line + destination pin) unchanged.
