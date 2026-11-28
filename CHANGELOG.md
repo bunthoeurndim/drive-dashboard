@@ -84,3 +84,20 @@
   stage sits fully inside the visible box and the map box equals the stage
   box; it refits on resize, rotation, visual-viewport changes, page show,
   and as the host shell settles after load.
+
+## 2026-11-29 — v0.3.2 (self-correcting fit)
+
+- Root cause found from Naomi's 00:33 screenshot: the dashboard was fitted
+  to a screen taller than the one actually visible — width-only scale, stage
+  ~1/3 past the bottom (media card a sliver, speed card and map controls
+  off-screen), map box != stage box (attribution floating mid-map).
+- The old fit only recorded that its check failed and compared two different
+  coordinate spaces, so it passed on paper while overflowing on her phone.
+- Fit is now self-correcting: apply -> measure rendered stage/map boxes ->
+  correct scale and position from what is actually painted (shrink by exact
+  overflow ratio, re-centre on visible screen) until both layers provably
+  sit inside the visible screen and on top of each other (max 4 passes).
+- Refits on resize, rotation, browser-chrome movement, page show, focus,
+  and a short ladder after load.
+- Test controls now include a "Screen fit" readout showing measured screen
+  size, dashboard scale, and whether it fits — verifiable on the device itself.
