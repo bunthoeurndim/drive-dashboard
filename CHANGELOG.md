@@ -582,3 +582,17 @@
   and the real blue dot lives on the Home map.
 - Test: source-verified; live blue-dot rendering inside Google's
   cross-origin embed cannot be verified from the page.
+
+## 2026-11-29 — v0.7.7 (Slim Phone)
+
+- Phone is now a slim full-stage screen (favourites row, recent
+  calls with missed/incoming/outgoing icons, tap a row to call
+  back, simple dial pad with long-press 0 for +). Calls open an
+  in-app call screen with timer and End, logged into Recents.
+- Recents persist in the session save (nightmap.session.v1).
+- Honest limit: calls stay inside the preview; real dialling
+  needs the phone bridge in the car app. No contacts list/search,
+  no mute/speaker/keypad — slim by Naomi's pick.
+- Test: source-verified (node --check, all 15 new element IDs
+  exist, single definitions); live phone behaviour on Naomi's
+  phone is the final check.

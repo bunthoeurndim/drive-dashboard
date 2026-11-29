@@ -54,10 +54,13 @@
   the page itself is viewport-locked (no pinch-zoom, no overscroll
   drag), so the fixed 1920x960 dashboard cannot be moved around.
   Home keeps this page's own map; GNav never replaces it. Media and Phone are real
-  screens in the same pattern — now playing + queue from the phone's
-  media session, recent calls + a dial pad —
-  all fed through the bridge, with honest empty states where the
-  phone offers nothing. Weather is a real screen too, in the
+  screens in the same pattern — Media is now playing + queue from
+  the phone's media session; Phone is a slim full-stage screen: a
+  favourites row, the recent-calls list (seeded from the bridge,
+  then owned by the dashboard and carried in the session save)
+  and a dial pad. Every call opens an in-app call screen that
+  stays inside this preview — no real call is placed; real
+  dialling needs the phone bridge in the car app. Weather is a real screen too, in the
   approved prototype's layout: the current condition's Phnom Penh
   photo fills the whole stage, a big photo card shows the current
   weather, six hour cards and a 5-day forecast sit on the right —
@@ -661,6 +664,15 @@ body.rail-labels .sub-screen{ left:324px; }
 #mediaScreen .media-body{ padding:28px 48px 42px 166px; }
 body.rail-labels #mediaScreen .sub-bar{ padding-left:330px; }
 body.rail-labels #mediaScreen .media-body{ padding-left:330px; }
+/* The Phone screen is full-stage in the same way: a solid
+   background over the whole stage, content padded past the rail,
+   so the map never shows through it or around it. */
+#phoneScreen{ top:0; bottom:0; right:0; left:0; border:none; border-radius:0;
+  background:#101012; box-shadow:none; }
+#phoneScreen .sub-bar{ padding:26px 34px 18px 166px; }
+#phoneScreen .phone-body{ padding:24px 48px 42px 166px; }
+body.rail-labels #phoneScreen .sub-bar{ padding-left:330px; }
+body.rail-labels #phoneScreen .phone-body{ padding-left:330px; }
 .sub-bar{ flex:none; display:flex; align-items:center; gap:16px; padding:16px 20px;
   border-bottom:1px solid var(--line-soft); }
 .sub-ic{ width:46px; height:46px; border-radius:14px; background:rgba(255,255,255,.06);
@@ -707,10 +719,39 @@ body.rail-labels #mediaScreen .media-body{ padding-left:330px; }
 .q-now{ flex:none; font-size:13px; font-weight:800; letter-spacing:.07em; color:var(--grn-bright);
   background:color-mix(in srgb, var(--grn) 16%, transparent); padding:5px 10px; border-radius:7px; }
 
-/* Phone screen: recent calls on the left, dial pad on the right */
-.phone-body{ flex:1; display:flex; gap:30px; padding:28px; min-height:0; }
+/* Phone screen (slim): a favourites row across the top, recent
+   calls on the left, dial pad on the right, an honest note along
+   the bottom, and a full-stage in-app call screen over it all. */
+.phone-body{ flex:1; display:flex; flex-direction:column; gap:22px; padding:28px; min-height:0; }
+.phone-cols{ flex:1; display:flex; gap:30px; min-height:0; }
 .phone-recents{ flex:1; min-width:0; overflow-y:auto; }
 .ph-head{ font-size:19px; font-weight:800; color:var(--dim); margin-bottom:14px; }
+.ph-head span{ color:var(--mut); font-weight:600; }
+.fav-row{ display:flex; gap:14px; flex-wrap:wrap; }
+.fav-chip{ display:flex; align-items:center; gap:14px; padding:12px 24px 12px 12px; border-radius:999px;
+  background:rgba(255,255,255,.04); border:1px solid var(--line-soft); color:#fff; text-align:left; }
+.fav-av{ width:52px; height:52px; border-radius:50%; flex:none; display:flex; align-items:center; justify-content:center;
+  background:color-mix(in srgb, var(--grn) 24%, transparent); color:var(--grn-bright);
+  font-size:19px; font-weight:800; }
+.fav-txt{ display:flex; flex-direction:column; min-width:0; }
+.fav-name{ font-size:20px; font-weight:700; white-space:nowrap; }
+.fav-num{ font-size:15px; font-weight:600; color:var(--mut); white-space:nowrap; }
+.phone-note{ flex:none; font-size:17px; font-weight:600; color:var(--dim); line-height:1.45; }
+/* In-app call screen: covers the Phone screen while a preview
+   call runs — avatar, name/number, status/timer, End. */
+.call-live{ position:absolute; inset:0; z-index:6; background:#101012;
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:12px; text-align:center; padding:40px; }
+.cl-avatar{ width:168px; height:168px; border-radius:50%; margin-bottom:12px;
+  background:color-mix(in srgb, var(--grn) 22%, transparent); color:var(--grn-bright);
+  display:flex; align-items:center; justify-content:center; font-size:56px; font-weight:800; }
+.cl-name{ font-size:44px; font-weight:800; max-width:1200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cl-num{ font-size:24px; font-weight:600; color:var(--mut); }
+.cl-status{ font-size:27px; font-weight:700; color:var(--grn-bright); margin-top:10px; min-height:36px; }
+.cl-note{ font-size:18px; font-weight:600; color:var(--dim); max-width:780px; line-height:1.5; margin-top:8px; }
+.cl-end{ margin-top:28px; width:96px; height:96px; border-radius:50%; background:var(--red); color:#fff;
+  display:flex; align-items:center; justify-content:center; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+.cl-end-lbl{ font-size:18px; font-weight:700; color:var(--mut); }
 .call-row{ display:flex; align-items:center; gap:16px; width:100%; text-align:left; padding:16px 18px;
   border-radius:16px; background:rgba(255,255,255,.04); margin-bottom:10px; color:#fff; }
 .call-ic{ width:48px; height:48px; border-radius:50%; background:rgba(255,255,255,.07); flex:none;
@@ -1332,29 +1373,54 @@ body.rail-labels .test-panel{ left:324px; }
         </div>
       </section>
 
-      <!-- Phone screen: recent calls from the phone + a dial pad.
-           Tapping a recent call fills the pad; Call goes through the
-           bridge's dial(), which this hosted test's mock refuses. -->
+      <!-- Phone screen (slim, full-stage like Media / Weather):
+           a favourites row, the recent-calls list and a dial pad.
+           Tapping a favourite or a recent row calls back; the dial
+           pad's Call button does the same for a typed number. Every
+           call opens the in-app call screen below — the call stays
+           inside this dashboard preview, no real call is placed;
+           real dialling needs the phone bridge in the car app. The
+           recent-calls list is seeded from the bridge, then owned
+           by this screen and carried in the session save. -->
       <section class="sub-screen" id="phoneScreen" hidden aria-label="Phone">
         <div class="sub-bar">
           <span class="sub-ic" id="phoneScrIcon"></span>
           <span class="sub-title">Phone</span>
-          <span class="sub-sub">Calls through your phone</span>
+          <span class="sub-sub">Favourites, recent calls &amp; dial pad — calls stay in this preview</span>
           <button class="sub-close" type="button" data-close-screen>Back to Home</button>
         </div>
         <div class="phone-body">
-          <div class="phone-recents">
-            <div class="ph-head">Recent calls</div>
-            <div id="callList"></div>
+          <div class="phone-favs">
+            <div class="ph-head">Favourites</div>
+            <div class="fav-row" id="favRow"></div>
           </div>
-          <div class="phone-pad">
-            <div class="dial-display">
-              <span id="dialNum"></span><span class="dial-ph" id="dialPh">Enter a number</span>
-              <button type="button" id="dialBack" aria-label="Delete the last digit"></button>
+          <div class="phone-cols">
+            <div class="phone-recents">
+              <div class="ph-head">Recent calls <span>· tap a call to call back</span></div>
+              <div id="callList"></div>
             </div>
-            <div class="dial-grid" id="dialGrid"></div>
-            <button type="button" class="dial-call" id="dialCall"><span id="dialCallIcon"></span>Call</button>
+            <div class="phone-pad">
+              <div class="dial-display">
+                <span id="dialNum"></span><span class="dial-ph" id="dialPh">Enter a number</span>
+                <button type="button" id="dialBack" aria-label="Delete the last digit"></button>
+              </div>
+              <div class="dial-grid" id="dialGrid"></div>
+              <button type="button" class="dial-call" id="dialCall"><span id="dialCallIcon"></span>Call</button>
+            </div>
           </div>
+          <div class="phone-note">Calls stay inside this dashboard preview — no real call is placed. Real dialling needs the phone bridge in the car app.</div>
+        </div>
+        <!-- In-app call screen: name/number, a "Calling…" beat, then
+             a running timer; End logs the call into Recents and
+             returns to the Phone screen. -->
+        <div class="call-live" id="callLive" hidden>
+          <div class="cl-avatar" id="clAvatar"></div>
+          <div class="cl-name" id="clName"></div>
+          <div class="cl-num" id="clNum"></div>
+          <div class="cl-status" id="clStatus">Calling…</div>
+          <div class="cl-note">Preview call — it stays inside this dashboard and no real call is placed. Real dialling needs the phone bridge in the car app.</div>
+          <button type="button" class="cl-end" id="callEnd" aria-label="End call"><span id="callEndIcon"></span></button>
+          <div class="cl-end-lbl">End call</div>
         </div>
       </section>
 
@@ -1776,7 +1842,8 @@ body.rail-labels .test-panel{ left:324px; }
      basemap mode Road / Satellite / Both), and the media/radio
      state (current source, last station / podcast / phone
      track, both volumes, and play state where the dashboard
-     itself can resume it). Saved places keep their own key
+     itself can resume it), and the Phone screen's recent-calls
+     list. Saved places keep their own key
      (nightmap.places.v1) and the Radio Browser Cambodia cache
      keeps its own (nightmap.radiobrowser.kh.v2); everything
      else lives in ONE versioned key here (the Cambodia cache
@@ -1801,6 +1868,7 @@ body.rail-labels .test-panel{ left:324px; }
   function savedSettings(){ return (savedSession && savedSession.settings) || {}; }
   function savedMapState(){ return (savedSession && savedSession.map) || {}; }
   function savedMediaState(){ return (savedSession && savedSession.media) || {}; }
+  function savedPhoneState(){ return (savedSession && savedSession.phone) || {}; }
   function validMenuOrder(list){
     if(!Array.isArray(list) || typeof DEFAULT_ORDER==='undefined' || !DEFAULT_ORDER) return null;
     var out=[];
@@ -1836,7 +1904,7 @@ body.rail-labels .test-panel{ left:324px; }
   var sessionSaveTimer=null;
   function collectSession(){
     var prev=savedSession||{};
-    var ps=savedSettings(), pm=savedMapState(), pmd=savedMediaState();
+    var ps=savedSettings(), pm=savedMapState(), pmd=savedMediaState(), pp=savedPhoneState();
     var out={ v:1, savedAt:Date.now() };
     out.settings={
       accent:(typeof accent==='string' && accent)? accent : (ps.accent||'green'),
@@ -1903,6 +1971,17 @@ body.rail-labels .test-panel{ left:324px; }
         md.phoneVolume=(typeof pmd.phoneVolume==='number')? pmd.phoneVolume : null;
       }
       out.media=md;
+    }
+    /* Recent calls: the Phone screen's own list — seeded once
+       from the bridge, then owned by the dashboard (calls placed
+       from the preview are prepended) and carried across reloads
+       like everything else here. Until the Phone section has run,
+       the previously saved list is kept untouched, so an early
+       save can never wipe it. */
+    if(typeof phoneRecents!=='undefined' && phoneRecents){
+      out.phone={ recents: phoneRecents.slice(0, 30) };
+    } else {
+      out.phone=pp;
     }
     return out;
   }
@@ -2210,6 +2289,8 @@ body.rail-labels .test-panel{ left:324px; }
     back:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H9a2 2 0 00-1.7 1L3 12l4.3 5A2 2 0 009 18h12a1 1 0 001-1V7a1 1 0 00-1-1z"/><path d="M17 9.5l-5 5M12 9.5l5 5"/></svg>',
     callIn:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4L4 20"/><path d="M13 20H4v-9"/></svg>',
     callOut:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L20 4"/><path d="M11 4h9v9"/></svg>',
+    callMissed:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 13.5L3 21"/><path d="M10 21H3v-7"/><path d="M15.5 3.5l5 5M20.5 3.5l-5 5"/></svg>',
+    phoneDown:'<svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(135 12 12)"><path d="M5 4h4l2 5-2.5 1.5a12 12 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2z"/></g></svg>',
     chevD:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>',
     car:'<svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor"><path d="M5.2 10.1L6.6 5.6A2 2 0 018.5 4.2h7a2 2 0 011.9 1.4l1.4 4.5c1.9.4 3.2 1.6 3.2 3.4V18a1.5 1.5 0 01-1.5 1.5h-1A1.5 1.5 0 0118 18v-1H6v1a1.5 1.5 0 01-1.5 1.5h-1A1.5 1.5 0 012 18v-4.5c0-1.8 1.3-3 3.2-3.4zM7.6 6.2l-.9 3h10.6l-.9-3H7.6zM6.5 12a1.75 1.75 0 100 3.5 1.75 1.75 0 000-3.5zm11 0a1.75 1.75 0 100 3.5 1.75 1.75 0 000-3.5z"/></svg>',
     moto:'<svg width="52" height="52" viewBox="0 0 24 24" fill="currentColor"><path d="M18.6 8.4a3.9 3.9 0 00-3.7-2.6h-.4L13 3.6A1.6 1.6 0 0011.7 3H9.9a1 1 0 100 2h1.3l.9 1.4-1.7 2.9A5 5 0 005.5 7a5 5 0 105 5c0-.4 0-.7-.1-1.1l1.5-2.5 1.9 3.1a5 5 0 104.8-3.1zM5.5 15.5A3.5 3.5 0 119 12c0 .3 0 .6.1.9l-1.4 2.3c-.6.2-1.4.3-2.2.3zm13 .5a3.5 3.5 0 01-3.4-2.6l1.7-1.9c.4.3.9.5 1.4.6a3.5 3.5 0 01.3 3.9zM14.5 8.1l-1-1.6h1.4a2.4 2.4 0 012 1.1l-1.9 2.1-.5-1.6z"/></svg>',
@@ -2740,6 +2821,7 @@ body.rail-labels .test-panel{ left:324px; }
      functions are declared in their own sections below (hoisted). */
   function closeAllScreens(){
     hideGNav();
+    endCall();
     $('mediaScreen').hidden=true;
     $('phoneScreen').hidden=true;
     $('weatherScreen').hidden=true;
@@ -3462,44 +3544,101 @@ body.rail-labels .test-panel{ left:324px; }
     PhoneBridge.mediaSeek(sec); setTimeout(renderMediaFromBridge, 120);
   });
 
-  /* ---------- Phone screen: recent calls + dial pad ----------
-     Recents come from PhoneBridge.getCalls(); tapping one fills the
-     pad. Call goes through the bridge's dial() — this hosted test's
-     mock phone refuses, and the screen says so instead of faking a
-     call. */
+  /* ---------- Phone screen (slim): favourites, recents, dial pad ----------
+     Full-stage like Media / Weather. The recent-calls list is
+     seeded once from PhoneBridge.getCalls(), then owned by this
+     screen: calls placed from here are prepended to it, and the
+     list rides in the session save (see collectSession), so it
+     carries across reloads. Favourites are the people in that
+     list, most recent first. Tapping a favourite or a recent row
+     calls back; the dial pad's Call button calls the typed
+     number. Every call opens the in-app call screen — the call
+     stays inside this dashboard preview and no real call is
+     placed; real dialling needs the phone bridge in the car app,
+     and both the Phone screen and the call screen say so. */
   $('phoneScrIcon').innerHTML=IC.phone;
   $('dialCallIcon').innerHTML=IC.phone;
   $('dialBack').innerHTML=IC.back;
+  $('callEndIcon').innerHTML=IC.phoneDown;
   var dialNum='';
+  var phoneRecents=(function(){
+    var sv=savedPhoneState().recents;
+    if(Object.prototype.toString.call(sv)==='[object Array]' && sv.length) return sv.slice(0, 30);
+    try { return (PhoneBridge.getCalls()||[]).slice(0, 30); } catch(e){ return []; }
+  })();
+  function contactInitials(name){
+    var p=String(name||'').replace(/^\s+|\s+$/g,'').split(/\s+/);
+    if(!p[0]) return '?';
+    return (p[0].charAt(0)+(p.length>1? p[p.length-1].charAt(0):'')).toUpperCase();
+  }
+  function digitsOf(n){ return String(n||'').replace(/[^0-9]/g,''); }
+  function nameForNumber(num){
+    var d=digitsOf(num); if(!d) return '';
+    for(var i=0;i<phoneRecents.length;i++){
+      var cd=digitsOf(phoneRecents[i].number);
+      if(cd && (cd===d || cd.slice(-9)===d.slice(-9))) return phoneRecents[i].name||'';
+    }
+    return '';
+  }
+  function fmtCallDur(s){
+    s=Math.max(0, Math.floor(s||0));
+    return Math.floor(s/60)+':'+('0'+(s%60)).slice(-2);
+  }
   function showPhone(){
     $('phoneScreen').hidden=false;
+    renderFavs();
     renderCalls();
     renderDial();
   }
-  function renderCalls(){
-    var calls=PhoneBridge.getCalls();
-    var box=$('callList');
-    if(!calls.length){
-      box.innerHTML='<div class="sub-empty">No call history is available from the phone in this test.</div>';
+  function renderFavs(){
+    var box=$('favRow');
+    var seen={}, favs=[];
+    phoneRecents.forEach(function(c){
+      var d=digitsOf(c.number); if(!d || seen[d]) return;
+      seen[d]=1; favs.push(c);
+    });
+    favs=favs.slice(0, 4);
+    if(!favs.length){
+      box.innerHTML='<div class="sub-empty" style="padding:6px 4px">People you call will appear here.</div>';
       return;
     }
     var html='';
-    calls.forEach(function(c, i){
-      var ic=c.type==='out'? IC.callOut : IC.callIn;
+    favs.forEach(function(c, i){
+      html+='<button type="button" class="fav-chip" data-fav="'+i+'">'
+        +'<span class="fav-av">'+esc(contactInitials(c.name))+'</span>'
+        +'<span class="fav-txt"><span class="fav-name">'+esc(c.name||c.number||'Unknown')+'</span>'
+        +'<span class="fav-num">'+esc(c.number||'')+'</span></span></button>';
+    });
+    box.innerHTML=html;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-fav]'), function(b){
+      b.addEventListener('click', function(){
+        var c=favs[parseInt(b.getAttribute('data-fav'), 10)];
+        if(c) startCall(c.name, c.number);
+      });
+    });
+  }
+  function renderCalls(){
+    var box=$('callList');
+    if(!phoneRecents.length){
+      box.innerHTML='<div class="sub-empty">No recent calls yet. Calls you make from this screen will appear here.</div>';
+      return;
+    }
+    var html='';
+    phoneRecents.forEach(function(c, i){
+      var ic=c.type==='out'? IC.callOut : (c.type==='missed'? IC.callMissed : IC.callIn);
       var cls=c.type==='missed'? 'missed' : (c.type==='in'? 'in' : '');
+      var kind=c.type==='missed'? 'Missed' : (c.type==='out'? 'Outgoing' : 'Incoming');
       html+='<button type="button" class="call-row" data-call="'+i+'">'
         +'<span class="call-ic '+cls+'">'+ic+'</span>'
         +'<span class="call-txt"><span class="call-name">'+esc(c.name||c.number||'Unknown')+'</span>'
-        +'<span class="call-sub">'+esc(c.number||'')+(c.type==='missed' ? ' · Missed' : (c.type==='out' ? ' · Outgoing' : ' · Incoming'))+'</span></span>'
+        +'<span class="call-sub">'+esc(c.number||'')+' · '+kind+(c.dur? ' · '+fmtCallDur(c.dur) : '')+'</span></span>'
         +'<span class="call-when">'+esc(c.when||'')+'</span></button>';
     });
     box.innerHTML=html;
     Array.prototype.forEach.call(box.querySelectorAll('[data-call]'), function(b){
       b.addEventListener('click', function(){
-        var c=calls[parseInt(b.getAttribute('data-call'), 10)];
-        if(!c) return;
-        dialNum=String(c.number||'').replace(/[^0-9+*#]/g,'');
-        renderDial();
+        var c=phoneRecents[parseInt(b.getAttribute('data-call'), 10)];
+        if(c) startCall(c.name, c.number);
       });
     });
   }
@@ -3512,6 +3651,10 @@ body.rail-labels .test-panel{ left:324px; }
     else if(dialNum.length<18){ dialNum+=k; }
     renderDial();
   }
+  /* Long-press 0 adds the international prefix, like a phone pad. */
+  function dialPlus(){
+    if(dialNum.charAt(0)!=='+' && dialNum.length<18){ dialNum='+'+dialNum; renderDial(); }
+  }
   (function buildDialPad(){
     var keys=[['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],
               ['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']];
@@ -3519,18 +3662,74 @@ body.rail-labels .test-panel{ left:324px; }
     keys.forEach(function(k){
       var b=document.createElement('button');
       b.type='button'; b.className='dial-key';
-      b.setAttribute('aria-label', 'Dial '+k[0]);
+      b.setAttribute('aria-label', 'Dial '+k[0]+(k[0]==='0'? ' — hold for plus':''));
       b.innerHTML='<span class="dk-n">'+k[0]+'</span><span class="dk-l">'+k[1]+'</span>';
-      b.addEventListener('click', function(){ pressDialKey(k[0]); });
+      if(k[0]==='0'){
+        var lpTimer=null, lpFired=false;
+        b.addEventListener('pointerdown', function(){
+          lpFired=false;
+          lpTimer=setTimeout(function(){ lpFired=true; dialPlus(); }, 500);
+        });
+        ['pointerup','pointerleave','pointercancel'].forEach(function(ev){
+          b.addEventListener(ev, function(){ if(lpTimer){ clearTimeout(lpTimer); lpTimer=null; } });
+        });
+        b.addEventListener('click', function(){
+          if(lpFired){ lpFired=false; return; }
+          pressDialKey('0');
+        });
+      } else {
+        b.addEventListener('click', function(){ pressDialKey(k[0]); });
+      }
       grid.appendChild(b);
     });
   })();
   $('dialBack').addEventListener('click', function(){ pressDialKey('back'); });
   $('dialCall').addEventListener('click', function(){
     if(!dialNum){ toast('Enter a number first'); return; }
-    if(PhoneBridge.dialNumber(dialNum)) toast('Calling '+dialNum+'…');
-    else toast('Dialling is not available in this test — the mock phone can\'t place calls');
+    startCall(nameForNumber(dialNum), dialNum);
   });
+
+  /* ---------- In-app call screen ----------
+     The call never leaves this page: the callee's name/number, a
+     "Calling…" beat, then a running timer. End logs the call at
+     the top of Recents (and into the session save) and returns
+     to the Phone screen. closeAllScreens() also ends the call,
+     so switching menus mid-call hangs it up and logs it. */
+  var callActive=null, callTimer=null, callSecs=0, callConnectAt=0;
+  function startCall(name, number){
+    number=String(number||'');
+    if(!number){ toast('No number to call'); return; }
+    if(callTimer){ clearInterval(callTimer); callTimer=null; }
+    callActive={ name:name||'', number:number };
+    callSecs=0;
+    callConnectAt=Date.now()+1500;
+    $('clAvatar').innerHTML=callActive.name? esc(contactInitials(callActive.name)) : IC.phone;
+    $('clName').textContent=callActive.name||callActive.number;
+    $('clNum').textContent=callActive.name? callActive.number : 'Not in your recent calls';
+    $('clStatus').textContent='Calling…';
+    $('callLive').hidden=false;
+    callTimer=setInterval(function(){
+      if(Date.now()<callConnectAt){ $('clStatus').textContent='Calling…'; return; }
+      callSecs=Math.floor((Date.now()-callConnectAt)/1000);
+      $('clStatus').textContent=fmtCallDur(callSecs);
+    }, 250);
+  }
+  function endCall(){
+    if(callTimer){ clearInterval(callTimer); callTimer=null; }
+    var live=$('callLive'); if(live) live.hidden=true;
+    if(!callActive) return;
+    var dur=callSecs;
+    phoneRecents.unshift({ name:callActive.name||'Unknown', number:callActive.number,
+      when:'Now', type:'out', dur:dur });
+    if(phoneRecents.length>30) phoneRecents.length=30;
+    callActive=null;
+    callSecs=0;
+    renderFavs();
+    renderCalls();
+    saveSession();
+    toast('Call ended · '+fmtCallDur(dur));
+  }
+  $('callEnd').addEventListener('click', endCall);
 
   /* ---------- Map: Leaflet + Esri dark-gray raster tiles; schematic SVG fallback ----------
      Leaflet renders tiles as plain <img> elements: no WebGL, no web
@@ -5652,6 +5851,14 @@ body.rail-labels .test-panel{ left:324px; }
     testPtr:function(phase, id, x, y){ if(phase==='down') handlePtrDown(id, x, y); else if(phase==='move') handlePtrMove(id, x, y); else if(phase==='up') handlePtrUp(id); },
     queueLen:function(){ return PhoneBridge.getQueue().queue.length; },
     callCount:function(){ return PhoneBridge.getCalls().length; },
+    recentsLen:function(){ return phoneRecents.length; },
+    recentsList:function(){ return phoneRecents.map(function(c){ return { name:c.name, number:c.number, when:c.when, type:c.type, dur:c.dur||0 }; }); },
+    favLen:function(){ return document.querySelectorAll('#favRow [data-fav]').length; },
+    tapFav:function(i){ var b=document.querySelector('#favRow [data-fav="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    tapRecent:function(i){ var b=document.querySelector('#callList [data-call="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    tapDialCall:function(){ $('dialCall').click(); },
+    callLiveState:function(){ return { open:!$('callLive').hidden, name:$('clName').textContent, num:$('clNum').textContent, status:$('clStatus').textContent }; },
+    endCall:endCall, dialPlus:dialPlus,
     wxPreviewKey:function(){ return wxPreviewKey; },
     dialText:function(){ return dialNum; },
     pressKey:function(k){ pressDialKey(k); },
