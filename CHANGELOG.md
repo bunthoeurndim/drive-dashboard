@@ -237,3 +237,23 @@
   23/23 assertions pass (6 hour cards from "Now", 5 forecast rows,
   preview caption, big-card tap and pageshow clear the preview). Live
   Open-Meteo/photos could not be exercised in the sandbox (blocked there).
+
+## 2026-11-29 — v0.5.3 (pinch-zoom overflow root cause, Media full-screen)
+
+- Map zoom overflow ROOT CAUSE: the pinch gesture stored pointer ids as
+  strings (from Object.keys) while real pointer events carry numeric ids,
+  so the gesture-end check never matched, the pinch never committed, and
+  its preview scale stayed painted on the map layer forever — map stuck
+  shrunk into a patch after pinching in (attribution strip shrunk with
+  it) or spilling past the viewable area after pinching out. Pointer ids
+  are now normalised at every entry point, the gesture also ends
+  defensively whenever fewer than two pointers remain or the page is
+  hidden, and fit() clears any stale map transform when no gesture is
+  active. Verified by running the shipped gesture code in a Node harness
+  with numeric pointer ids: pinch-out preview scale(2) clears on lift and
+  commits exactly one integer zoom 11->12; pinch-in scale(0.5) clears and
+  commits 12->11; string ids still work — 8/8 assertions pass.
+- Media page: was a floating translucent panel with the map visible
+  through and around it; now a full-stage screen with a solid background,
+  like the Weather prototype screen — content padded past the rail, rail
+  still on top, no map showing anywhere.

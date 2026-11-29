@@ -463,13 +463,24 @@ body.rail-labels .gnav-screen{ left:324px; }
   padding:12px 22px; font-size:18px; font-weight:700; color:var(--mut); white-space:nowrap;
   pointer-events:none; }
 
-/* Sub-screens (Media / Phone / Weather) — same panel slot as GNav:
+/* Sub-screens (Phone) — same panel slot as GNav:
    right of the rail, above the Home chrome, below the rail itself. */
 .sub-screen{ position:absolute; top:26px; bottom:26px; right:26px; left:160px; z-index:35;
   display:flex; flex-direction:column; overflow:hidden;
   background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:30px;
   box-shadow:0 18px 44px rgba(0,0,0,.55); }
 body.rail-labels .sub-screen{ left:324px; }
+/* The Media screen follows the prototype the way Weather does: a
+   FULL-STAGE screen with a solid background, so the map never shows
+   through it or around it. Content is padded past the rail (166px
+   icons mode, 330px labels mode); the rail itself (z-40) stays on
+   top of the screen (z-35). */
+#mediaScreen{ top:0; bottom:0; right:0; left:0; border:none; border-radius:0;
+  background:#101012; box-shadow:none; }
+#mediaScreen .sub-bar{ padding:26px 34px 18px 166px; }
+#mediaScreen .media-body{ padding:28px 48px 42px 166px; }
+body.rail-labels #mediaScreen .sub-bar{ padding-left:330px; }
+body.rail-labels #mediaScreen .media-body{ padding-left:330px; }
 .sub-bar{ flex:none; display:flex; align-items:center; gap:16px; padding:16px 20px;
   border-bottom:1px solid var(--line-soft); }
 .sub-ic{ width:46px; height:46px; border-radius:14px; background:rgba(255,255,255,.06);
@@ -1112,6 +1123,12 @@ body.rail-labels .test-panel{ left:324px; }
        oversized next to the dashboard text. Publish the fit scale
        so the attribution CSS scales the footer with the dashboard. */
     try { mf.style.setProperty('--attr-scale', String(Math.round(s*1000)/1000)); } catch(e){}
+    /* The pinch preview transform belongs to its gesture only. If a
+       refit lands while no gesture is active (browser chrome slid,
+       orientation changed), the map layer must sit at identity —
+       never left scaled by an interrupted pinch, which painted the
+       map shrunk into a patch or spilling past the viewable area. */
+    try { if(!gesture) mf.style.transform=''; } catch(e){}
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
       corrected:corrected, stageW:W, stageH:H, mode:'fixed' };
     renderFitInfo();
@@ -2428,12 +2445,14 @@ body.rail-labels .test-panel{ left:324px; }
   }
   function handlePtrDown(id, x, y){
     if(!map) return;
+    id=String(id); /* pointer ids: see the note at handlePtrUp */
     ptrs[id]={ x:x, y:y };
     var n=ptrIds().length;
     if(n===2) startGesture();
     else if(n===1 && bearing!==0) dragPtr={ id:id, x:x, y:y };
   }
   function handlePtrMove(id, x, y){
+    id=String(id);
     var p=ptrs[id]; if(!p) return;
     p.x=x; p.y=y;
     if(gesture){ applyGesture(); return; }
@@ -2447,11 +2466,24 @@ body.rail-labels .test-panel{ left:324px; }
     }
   }
   function handlePtrUp(id){
+    /* Pointer ids are normalised to strings at every entry point:
+       ptrIds() returns Object.keys() (strings), while real pointer
+       events carry NUMERIC pointerIds. Compared raw, the gesture's
+       stored ids never ===-matched the lifted pointer, endGesture()
+       never ran, and the pinch preview transform stayed painted on
+       the map layer for good — the map stuck shrunk into a patch
+       after pinching in, or spilling past the stage after pinching
+       out. (The test hooks passed matching ids, so tests missed it.) */
+    id=String(id);
     var wasGesture=!!gesture;
     delete ptrs[id];
     if(dragPtr && dragPtr.id===id) dragPtr=null;
     if(wasGesture){
-      if(gesture && (gesture.id1===id || gesture.id2===id)){
+      /* End the gesture when one of its own pointers lifts — or,
+         defensively, whenever fewer than two pointers remain
+         tracked while a gesture is still marked active: a pinch
+         must never outlive its fingers. */
+      if(gesture && (gesture.id1===id || gesture.id2===id || ptrIds().length<2)){
         if(ptrIds().length>=2){ endGesture(); startGesture(); } /* commit this pinch, then re-baseline on the remaining fingers */
         else {
           endGesture();
@@ -2473,6 +2505,12 @@ body.rail-labels .test-panel{ left:324px; }
   });
   window.addEventListener('pointerup', function(e){ handlePtrUp(e.pointerId); });
   window.addEventListener('pointercancel', function(e){ handlePtrUp(e.pointerId); });
+  /* If the page is hidden mid-pinch (app switch, screen off), the
+     matching pointerup may never arrive — end the gesture so its
+     preview is committed and cleared instead of left painted. */
+  document.addEventListener('visibilitychange', function(){
+    if(document.hidden && gesture) endGesture();
+  });
 
   /* ---------- Search pill → Nominatim → OSRM route ---------- */
   var routeActive=false, navDest=null, stops=[], routesData=[], activeRouteIdx=0;
