@@ -16,25 +16,32 @@
   places and recents in local storage on this device; the speed card
   shows the OpenStreetMap maxspeed limit for the current road, or a
   NO DATA sign when OSM has none recorded. The rail's GNav item is the
-  second map app: the FULL Google Maps web page (google.com/maps)
-  in a frame that fills the whole stage, with the dashboard's
-  floating "Find a place" pill and Directions sheet (Drive /
-  Two-wheeler / Walk / Public transport) driving it. An earlier
-  build used Google's keyless output=embed frame, which cannot do
-  what Naomi asked for — no Directions action for a searched
-  place, no pin drop, two-finger-only pan — and the next build ran
-  the dashboard's own Leaflet map in Google-style chrome instead.
-  Naomi's screenshot of google.com/maps in Samsung Browser proved
-  the full web page itself does all of it: search with Directions,
-  tap a place for its card (Directions / Start / Save / Share),
-  long-press anywhere for a pin and place card, and one-finger
-  pan — so GNav loads the full web page, and place cards, pins and
-  routes are Google's own, inside the page. The Google Maps app
-  deeplink stays blocked: the frame is sandboxed without popup or
-  top-navigation permission so its "Open app" button cannot
-  escape, and any maps / intent / geo link clicked in this page is
-  intercepted and its place opened inside GNav instead. Home keeps this page's
-  own map; GNav never replaces it. Media and Phone are real
+  second map app: Google Maps in a frame inset to the stage's
+  viewable area, with the dashboard's floating "Find a place" pill
+  and Directions sheet (Drive / Two-wheeler / Walk / Public
+  transport) driving it. GNav has been three things across builds:
+  Google's keyless output=embed frame, the dashboard's own Leaflet
+  map in Google-style chrome, and the FULL Google Maps web page —
+  which Naomi's Samsung Browser screenshot showed doing everything
+  (search with Directions, tap / long-press place cards, one-
+  finger pan). The full page is what a browser TAB shows; inside
+  a frame Google refuses it: www.google.com/maps answers
+  "X-Frame-Options: SAMEORIGIN" (read off the live response
+  headers), so on the phone the framed page never rendered — the
+  frame showed Chrome's broken-page icon instead (her video,
+  2026-11-29). So GNav is back on the one Google endpoint Google
+  allows in a frame — the keyless embed (output=embed) — with the
+  dashboard's own chrome supplying what the embed leaves out: the
+  "Find a place" pill loads the place in the embed (q=), and the
+  Directions sheet loads a real Google route in the embed
+  (saddr / daddr / dirflg). What the embed cannot give back is
+  the full page's in-frame place cards and long-press pin drops;
+  those exist only on the page Google will not frame. The Google
+  Maps app deeplink stays blocked: the frame is sandboxed without
+  popup or top-navigation permission so its "Open app" button
+  cannot escape, and any maps / intent / geo link clicked in this
+  page is intercepted and its place opened inside GNav instead.
+  Home keeps this page's own map; GNav never replaces it. Media and Phone are real
   screens in the same pattern — now playing + queue from the phone's
   media session, recent calls + a dial pad —
   all fed through the bridge, with honest empty states where the
@@ -86,10 +93,21 @@
   Pinch fix: two-finger pinch zoom used to call Leaflet setZoom +
   panBy on every pointermove, tearing the tile grid down mid-
   gesture until the map went black. The pinch is now a CSS preview
-  on the map layer (current tiles stay rendered throughout) with a
-  single integer zoom committed on release, fenced to the zoom
-  range the tile layers serve (see the preview note at
-  startGesture).
+  (current tiles stay rendered throughout) with a single integer
+  zoom committed on release, fenced to the zoom range the tile
+  layers serve (see the preview note at startGesture).
+  Smoothness fix (2026-11-29, from Naomi's video): the preview
+  used to transform the whole map LAYER (.map-fixed) — background
+  and all — so pinching in shrank the layer itself and exposed
+  the near-black page behind it as black bars, and twisting slid
+  it the same way; the tile square, exactly one stage diagonal
+  wide, had no spare margin to give. The preview now transforms
+  the map ELEMENT, composed with the bearing in a single
+  transform (paintMapTransform), the layer never moves, the tile
+  square is 1.6x the diagonal, and the visible pinch scale is
+  floored at the coverage limit while the commit still uses the
+  fingers' true ratio — no black area at any point of a zoom or
+  a twist.
 -->
 <html lang="en">
 <head>
@@ -160,18 +178,28 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    untransformed layer the drag maths is exact. */
 .map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; overflow:hidden; }
 .map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-/* The map element is an oversized square — side equal to the stage
+/* The map element is an oversized square — side 1.6x the stage
    box's diagonal — centred on the stage, so setBearing() can
    CSS-rotate it to any angle without ever uncovering a corner of
-   the stage; .map-fixed clips the overhang. fit() sets the size in
-   pixels from the rendered stage box (the stage is always the fixed
-   1920x960 design, so the box is always 2:1), and the % size below
-   is only the pre-fit fallback (111.81% of width = 223.61% of
-   height = the diagonal). At bearing 0 the transform is a plain
-   centring translate, under which Leaflet's pointer maths stays
-   exact (its local origin is the element's own top-left corner,
-   wherever that sits). */
-#map{ position:absolute; left:50%; top:50%; width:111.81%; height:223.61%;
+   the stage, AND a pinch preview can scale it down to the
+   coverage floor (see PREVIEW_MIN_K) about any anchor without
+   the tile area shrinking off the stage; .map-fixed clips the
+   overhang. (At exactly 1x the diagonal there was no spare
+   margin at all: any preview scale below 1, or the drift of a
+   twist, uncovered the stage and showed the dark page behind
+   the map — the black areas in Naomi's 2026-11-29 video. The
+   1.6x factor and the 0.78 floor were checked together
+   numerically: every stage corner stays inside the tile square
+   for every bearing, anchor and midpoint drift in the test
+   grid.) fit() sets the size in pixels from the rendered stage
+   box (the stage is always the fixed 1920x960 design, so the
+   box is always 2:1), and the % size below is only the pre-fit
+   fallback (178.89% of width = 357.77% of height = 1.6x the
+   diagonal). At bearing 0 with no gesture running, the
+   transform is a plain centring translate, under which
+   Leaflet's pointer maths stays exact (its local origin is the
+   element's own top-left corner, wherever that sits). */
+#map{ position:absolute; left:50%; top:50%; width:178.89%; height:357.77%;
   transform:translate(-50%,-50%) rotate(0deg); transform-origin:center;
   background:transparent; z-index:1; touch-action:none;
   transition:transform .35s ease; }
@@ -453,13 +481,16 @@ body.rail-labels .eta-chip{ left:1292px; }
   max-width:80%; text-align:center; box-shadow:0 14px 30px rgba(0,0,0,.3); }
 .toast.show{ opacity:1; transform:translate(-50%, 0); }
 
-/* GNav screen — the FULL Google Maps web page (google.com/maps)
-   in a frame inset to the stage's viewable area, with the
+/* GNav screen — Google Maps (the keyless embed endpoint, the
+   only Google map Google allows inside a frame: the full web
+   page answers X-Frame-Options: SAMEORIGIN and showed as a
+   broken page on the phone — see the GNav script note) in a
+   frame inset to the stage's viewable area, with the
    dashboard's Google-style chrome over it: floating dark "Find a place" pill,
    "Your location" pill, Directions sheet with Drive / Two-wheeler /
    Walk as big blue circles and Public transport as an outlined
-   row. Place cards, pins and routes are Google's own, inside the
-   page (see the GNav script note). The frame lives in its own
+   row. The map, the searched place and the routes are Google's
+   own, drawn by the embed (see the GNav script note). The frame lives in its own
    fixed layer (.gnav-map-fixed, z-1) OUTSIDE the scaled stage —
    the layer is positioned by fit() to the stage box exactly like
    the Home map layer, and fit() insets the frame INSIDE the layer
@@ -931,14 +962,14 @@ body.rail-labels .test-panel{ left:324px; }
 <!-- GNav frame layer: a SECOND fixed layer, above the Home map
      layer and below the stage, positioned by fit() to the same
      stage box. Inside it, fit() insets the frame to the viewable
-     area — right of the rail, below the GNav top chrome — so
-     Google's own top-left search / directions panel is fully on
-     screen, never hidden behind the rail or the pill. It holds
-     the FULL Google Maps web page in a frame
-     (see the GNav CSS/script notes: the full web page offers
-     Directions for a searched place, tap/long-press place cards
-     and one-finger pan — the keyless output=embed frame could
-     not). The frame is sandboxed WITHOUT allow-popups and WITHOUT
+     area — right of the rail, below the GNav top chrome — so the
+     embed's own top-left corner is fully on screen, never hidden
+     behind the rail or the pill. It holds Google Maps in a frame
+     via the keyless embed endpoint (see the GNav CSS/script
+     notes: the FULL web page cannot be framed at all — Google
+     answers it with X-Frame-Options: SAMEORIGIN, and the frame
+     showed Chrome's broken-page icon on the phone). The frame
+     is sandboxed WITHOUT allow-popups and WITHOUT
      allow-top-navigation, so Google's "Open app" button cannot
      hand over to the native Maps app. Hidden except while the
      GNav screen is open; its src is set on first open. -->
@@ -1055,19 +1086,18 @@ body.rail-labels .test-panel{ left:324px; }
         <span class="bp" id="bpLink">Bridge</span>
       </div>
 
-      <!-- GNav screen: the FULL Google Maps web page fills the
-           stage's viewable area (in the #gnavFixed layer under
-           this chrome, the frame inset right of the rail and
-           below the top chrome so Google's own top-left search /
-           directions panel stays fully visible —
-           the full web page, not the keyless embed: it offers
-           Directions for a searched place, tap/long-press place
-           cards with Directions / Start / Save / Share, and
-           one-finger pan; see the GNav script note). This chrome
-           is the dashboard's own: a floating "Find a place" pill
-           on top and a Directions sheet along the bottom offering
-           Drive / Two-wheeler / Walk / Public transport, both
-           driving Google's page in the frame. There is NO "Open
+      <!-- GNav screen: Google Maps (the keyless embed — the full
+           web page refuses framing, X-Frame-Options: SAMEORIGIN,
+           and showed as a broken page on the phone; see the GNav
+           script note) fills the stage's viewable area, in the
+           #gnavFixed layer under this chrome, the frame inset
+           right of the rail and below the top chrome so the
+           embed's own top-left corner stays fully visible. This
+           chrome is the dashboard's own: a floating "Find a
+           place" pill on top and a Directions sheet along the
+           bottom offering Drive / Two-wheeler / Walk / Public
+           transport, both driving the embed in the frame (search
+           via q=, routes via saddr/daddr). There is NO "Open
            app" button here and the frame is sandboxed without
            popup/top-navigation permission, so the Google Maps app
            deeplink cannot fire. Hidden until the rail's GNav item
@@ -1669,13 +1699,17 @@ body.rail-labels .test-panel{ left:324px; }
         }
       }
       /* The rotating map element must stay a square whose side is
-         the stage box's diagonal at ANY stage aspect (see the #map
-         CSS note), so size it in pixels from this pass's box; only
-         touch the style when the size actually moved, so a refit
-         fired by browser chrome sliding does not churn Leaflet. */
+         1.6x the stage box's diagonal at ANY stage aspect (see
+         the #map CSS note: 1x the diagonal covers rotation alone,
+         but a pinch preview scaling the element down, or a
+         twist's drift, needs the spare margin or the stage is
+         uncovered and the dark page shows through), so size it
+         in pixels from this pass's box; only touch the style
+         when the size actually moved, so a refit fired by
+         browser chrome sliding does not churn Leaflet. */
       var mapEl=$('map');
       if(mapEl){
-        var side=Math.ceil(Math.sqrt(w*w+h*h))+4;
+        var side=Math.ceil(Math.sqrt(w*w+h*h)*1.6)+4;
         if(Math.abs(side-(mapEl._fitSide||0))>2){
           mapEl._fitSide=side;
           mapEl.style.width=side+'px'; mapEl.style.height=side+'px';
@@ -1714,10 +1748,16 @@ body.rail-labels .test-panel{ left:324px; }
     try { mf.style.setProperty('--attr-scale', String(Math.round(s*1000)/1000)); } catch(e){}
     /* The pinch preview transform belongs to its gesture only. If a
        refit lands while no gesture is active (browser chrome slid,
-       orientation changed), the map layer must sit at identity —
-       never left scaled by an interrupted pinch, which painted the
-       map shrunk into a patch or spilling past the viewable area. */
-    try { if(!gesture) mf.style.transform=''; } catch(e){}
+       orientation changed), the map element must sit at its plain
+       bearing transform — never left scaled by an interrupted
+       pinch, which painted the map shrunk into a patch or
+       spilling past the viewable area. (The preview lives on the
+       map element now, not on this layer: transforming the layer
+       shrank its background too and exposed the page behind it
+       as black bars — see paintMapTransform.) */
+    try { if(!gesture && typeof preview!=='undefined' && preview && preview.on){
+      preview.on=false; paintMapTransform();
+    } } catch(e){}
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
       corrected:corrected, stageW:W, stageH:H, mode:'fixed' };
     renderFitInfo();
@@ -1967,32 +2007,38 @@ body.rail-labels .test-panel{ left:324px; }
   }
   rail.addEventListener('scroll', updateRailHint);
   buildRail();
-  /* ---------- GNav: the second map app — the full Google Maps web page ----------
+  /* ---------- GNav: the second map app — Google Maps, embed endpoint ----------
      Home is this page's own map and stays exactly as it is. GNav is
-     a real screen inside the dashboard whose map is the FULL Google
-     Maps web page (google.com/maps) in a frame — the same page
-     Naomi screenshotted in Samsung Browser, where a long-press on
-     a location drops a pin and opens Google's place card (name,
-     city, Directions / Start / Save / Share, photos, Street View),
-     a tap on a place opens the same card, search results carry
-     Directions, and one finger pans. The dashboard's own chrome
-     stays on top: a floating "Find a place" pill and a Directions
-     sheet carrying Drive / Two-wheeler / Walk / Public transport,
-     both driving Google's page in the frame.
+     a real screen inside the dashboard whose map is Google Maps in
+     a frame, driven by the dashboard's own chrome: a floating
+     "Find a place" pill and a Directions sheet carrying Drive /
+     Two-wheeler / Walk / Public transport.
 
-     GNav has been three things across builds. First Google's
-     keyless output=embed frame, which structurally cannot do what
-     Naomi asked for: its place view is view-only (no Directions
-     action for a searched place), it drops no pins of its own,
-     and on touch screens it pans only with two fingers
-     (cooperative gestures). Then the dashboard's own Leaflet map
-     wearing Google-style chrome, with the interactions rebuilt
-     here. Naomi's screenshot proved the limitation was the EMBED,
-     not Google Maps web — the full web page does all of it — so
-     GNav loads the full web page now: /search/<place> for
-     searches, /dir/ for directions, /@<lat>,<lng> for the plain
-     map. Place cards, pins and routes are Google's own, inside
-     the page; this page adds none of its own.
+     GNav has been four things across builds. First Google's
+     keyless output=embed frame. Then the dashboard's own Leaflet
+     map wearing Google-style chrome. Then the FULL Google Maps
+     web page (google.com/maps), because Naomi's Samsung Browser
+     screenshot showed that page doing everything asked for —
+     long-press pin drops with place cards (Directions / Start /
+     Save / Share), tap-a-place cards, search with Directions,
+     one-finger pan. But that is the page as a browser TAB: inside
+     a frame Google refuses to serve it. The response headers for
+     www.google.com/maps carry "X-Frame-Options: SAMEORIGIN"
+     (verified live), so the framed navigation is blocked and the
+     frame rendered Chrome's broken-page icon on Naomi's phone —
+     the "broken link" in her 2026-11-29 video. A page cannot
+     talk its way around a framing refusal, so GNav is back on
+     the one endpoint Google serves FOR framing, the keyless
+     embed (output=embed), and the dashboard chrome supplies the
+     interactions the embed leaves out, through the embed's own
+     URL modes:
+       plain view / your location: ?q=<lat>,<lng>&z=14
+       search:                     ?q=<place>
+       directions:                 ?saddr=<from>&daddr=<to>&dirflg=<mode>
+     The map, the searched place's pin and the drawn routes are
+     Google's own. What the embed cannot restore is the full
+     page's in-frame place cards and long-press pin drops — those
+     exist only on the page Google will not frame.
 
      The Google Maps app deeplink stays BLOCKED, three ways:
      1. The frame is sandboxed WITHOUT allow-popups and WITHOUT
@@ -2001,7 +2047,7 @@ body.rail-labels .test-panel{ left:324px; }
         navigate this page away, or fire an intent at the phone.
      2. GNav itself never calls window.open or the bridge browser
         with a maps URL; the only URLs it ever sets are
-        google.com/maps web URLs in its own frame.
+        google.com/maps embed URLs in its own frame.
      3. Any link clicked anywhere in this page whose href is a
         maps deeplink (intent:, geo:, comgooglemaps:,
         maps.app.goo.gl, or a google.com/maps page) is
@@ -2012,16 +2058,16 @@ body.rail-labels .test-panel{ left:324px; }
      positioned by fit() like the Home map layer) under the GNav
      chrome; fit() insets the frame inside that layer to the
      viewable area — right of the rail and below the top chrome
-     band — so Google's own top-left search box and directions
-     panel render fully on screen instead of hidden behind the
-     rail and the dashboard's pill. Its src is set on first open
-     only, so page load never touches Google. Tapping Home (or Back) closes the
-     screen; the frame keeps its place while hidden. */
+     band — so the embed's own top-left corner renders fully on
+     screen instead of hidden behind the rail and the dashboard's
+     pill. Its src is set on first open only, so page load never
+     touches Google. Tapping Home (or Back) closes the screen;
+     the frame keeps its place while hidden. */
   var GNAV_WEB='https://www.google.com/maps';
-  /* The web page's travel modes: the dir URL's travelmode values.
-     Two-wheeler has no web travelmode of its own, so it rides the
-     bicycling profile, as the old embed build's dirflg did. */
-  var GNAV_TRAVEL={ drive:'driving', two:'bicycling', walk:'walking', transit:'transit' };
+  /* The embed's travel modes: the dirflg values of the classic
+     maps URL. Two-wheeler has no flag of its own, so it rides
+     the bicycling profile, as the first embed build did. */
+  var GNAV_DIRFLG={ drive:'d', two:'b', walk:'w', transit:'r' };
   var gnavMode='drive', gnavLoaded=false;
   function gnavStatus(t){
     var n=$('gnavNote');
@@ -2032,10 +2078,11 @@ body.rail-labels .test-panel{ left:324px; }
     return (loc.lat && loc.lng)? [loc.lat, loc.lng] : HOME_LATLNG;
   }
   /* The plain map view, centred on the phone's GPS (or Phnom
-     Penh before a fix): google.com/maps/@<lat>,<lng>,<zoom>z. */
+     Penh before a fix): the embed queried with the coordinates,
+     which centres the map there and pins the spot. */
   function gnavViewUrl(){
     var ll=gnavHomeLL();
-    return GNAV_WEB+'/@'+ll[0]+','+ll[1]+',14z';
+    return GNAV_WEB+'?q='+ll[0]+','+ll[1]+'&z=14&output=embed';
   }
   function gnavSetFrame(url){
     gnavStatus('Loading Google Maps…');
@@ -2058,8 +2105,9 @@ body.rail-labels .test-panel{ left:324px; }
   }
   /* The bottom stack shows exactly one state: the Directions
      sheet (with the "Your location" pill floating above it), or
-     the Directions button. Place cards and pins are Google's own,
-     inside the page — this page adds none of its own. */
+     the Directions button. The searched place's pin and the
+     routes are Google's own, drawn by the embed; the sheet is
+     how directions are asked for, since the embed has none. */
   function gnavRefreshBottom(){
     var sheetOpen=!$('gnavSheet').hidden;
     $('gnavLoc').hidden=!sheetOpen;
@@ -2073,20 +2121,21 @@ body.rail-labels .test-panel{ left:324px; }
     $('gnavSheet').hidden=!open;
     gnavRefreshBottom();
   }
-  /* Search: the query opens in the full Google Maps web page —
-     the results list, the place cards and their Directions /
-     Start / Save / Share actions are Google's own, inside the
-     frame. (Also how an intercepted deeplink's place is shown.) */
+  /* Search: the query opens in the embed — Google's map centres
+     on the place and pins it. Directions from there is the
+     dashboard's own sheet below (the embed has no in-frame
+     Directions action of its own). Also how an intercepted
+     deeplink's place is shown. */
   function gnavSearch(q){
     q=(q||'').replace(/^\s+|\s+$/g,'');
     if(!q) return;
     gnavSheet(false);
-    gnavSetFrame(GNAV_WEB+'/search/'+encodeURIComponent(q));
+    gnavSetFrame(GNAV_WEB+'?q='+encodeURIComponent(q)+'&output=embed');
   }
-  /* Directions "Go": a google.com/maps/dir URL in the same full
-     web page, with the sheet's travel mode; Google's page draws
-     the route and reports its time and steps. "Your location" as
-     the origin becomes the phone's GPS coordinates, as before. */
+  /* Directions "Go": the embed's directions mode (saddr/daddr)
+     with the sheet's travel mode as dirflg; the embed draws
+     Google's route on the map. "Your location" as the origin
+     becomes the phone's GPS coordinates, as before. */
   function gnavDirections(){
     var to=$('gnavTo').value.replace(/^\s+|\s+$/g,'');
     if(!to){ toast('Choose a destination first'); $('gnavTo').focus(); return; }
@@ -2095,13 +2144,13 @@ body.rail-labels .test-panel{ left:324px; }
       var loc=PhoneBridge.getLocation();
       from=(loc.lat && loc.lng)? (loc.lat+','+loc.lng) : 'Phnom Penh';
     }
-    gnavSetFrame(GNAV_WEB+'/dir/?api=1'
-      +'&origin='+encodeURIComponent(from)
-      +'&destination='+encodeURIComponent(to)
-      +'&travelmode='+(GNAV_TRAVEL[gnavMode]||'driving'));
+    gnavSetFrame(GNAV_WEB+'?saddr='+encodeURIComponent(from)
+      +'&daddr='+encodeURIComponent(to)
+      +'&dirflg='+(GNAV_DIRFLG[gnavMode]||'d')
+      +'&output=embed');
   }
   function gnavSetMode(mode){
-    if(!GNAV_TRAVEL[mode]) mode='drive';
+    if(!GNAV_DIRFLG[mode]) mode='drive';
     gnavMode=mode;
     Array.prototype.forEach.call(document.querySelectorAll('[data-gmode]'), function(b){
       var on=b.getAttribute('data-gmode')===mode;
@@ -3118,7 +3167,8 @@ body.rail-labels .test-panel{ left:324px; }
      Google Maps: the bearing follows the angle between the fingers
      freely, and the zoom follows their distance, anchored on the
      place under the gesture's midpoint — as a CSS preview on the
-     map layer during the gesture, committed to Leaflet as one
+     map element during the gesture (composed with the bearing
+     by paintMapTransform), committed to Leaflet as one
      integer zoom on release (see the preview note at
      startGesture). Leaflet's own pinch handler
      is disabled in the map options — it would zoom without rotating
@@ -3130,9 +3180,46 @@ body.rail-labels .test-panel{ left:324px; }
      converts by rotating its offset from that centre by -bearing
      into the element's own coordinate system, where Leaflet's
      projection maths is exact. */
+  /* The map element's ONE transform, composed from the bearing
+     and — while a two-finger gesture runs — the pinch preview.
+     Resting state: translate(-50%,-50%) rotate(bearing), the
+     plain centring the CSS note describes. Gesture state adds a
+     scale about the place under the fingers plus the shift that
+     follows their midpoint, as translate(v) BEFORE the centring
+     translate in the same list: with transform-origin at the
+     element's centre C, the list T(v) · T(-S/2) · R(b) · S(k)
+     renders a point p (element coords) at
+       O + v + k·R(b)·(p - C)        (O = the layer's centre)
+     which is exactly "the current view, magnified by k about
+     the anchor": the anchor A (layer coords at the current
+     bearing) stays under the fingers' midpoint M when
+       v = (M - O) + k·(O - A).
+     The preview used to transform the map LAYER (.map-fixed)
+     instead, background and all: pinching in shrank the layer
+     itself off the stage and twisting slid it aside, exposing
+     the near-black page behind it as the black bars in Naomi's
+     2026-11-29 video. The layer now never transforms; only the
+     oversized tile square moves, over the layer's own dark
+     background, inside the layer's clip. */
+  function paintMapTransform(){
+    var el=$('map'); if(!el) return;
+    var pv=(typeof preview!=='undefined') ? preview : null;
+    var t;
+    if(pv && pv.on){
+      var mf=$('mapFixed');
+      var cx=mf.offsetWidth/2, cy=mf.offsetHeight/2;
+      var vx=pv.mx-cx + pv.k*(cx-pv.ax);
+      var vy=pv.my-cy + pv.k*(cy-pv.ay);
+      t='translate('+vx.toFixed(2)+'px, '+vy.toFixed(2)+'px)'
+        +' translate(-50%,-50%) rotate('+bearing+'deg) scale('+pv.k+')';
+    } else {
+      t='translate(-50%,-50%) rotate('+bearing+'deg)';
+    }
+    el.style.transform=t;
+  }
   function setBearing(deg){
     bearing=((deg%360)+360)%360;
-    $('map').style.transform='translate(-50%,-50%) rotate('+bearing+'deg)';
+    paintMapTransform();
     var needle=$('mcNeedle'); if(needle) needle.style.transform='rotate('+bearing+'deg)';
     var compass=$('mcCompass');
     if(compass) compass.setAttribute('aria-label', bearing===0
@@ -3178,24 +3265,34 @@ body.rail-labels .test-panel{ left:324px; }
      layer's black background with no tiles at all — the reported
      black screen. (The zoom buttons never did this: one integer
      zoom per tap.) So a gesture now leaves Leaflet's zoom alone:
-     the map layer (.map-fixed) carries a CSS preview transform —
-     scaled about the place under the fingers, following their
-     midpoint — so the CURRENT tiles stay rendered, magnified, for
-     the whole pinch, and Leaflet is asked for exactly one integer
-     zoom, inside the range the tile layers serve, when the gesture
-     ends (commitGestureZoom). The same pattern as Leaflet's own
-     pinch: scale the view during the gesture, load tiles once, on
-     release. */
-  var preview={ k:1, ox:0, oy:0, tx:0, ty:0 };
-  function applyPreview(){
-    var mf=$('mapFixed');
-    if(preview.k===1 && !preview.tx && !preview.ty){ mf.style.transform=''; return; }
-    mf.style.transformOrigin=preview.ox+'px '+preview.oy+'px';
-    mf.style.transform='translate('+preview.tx+'px, '+preview.ty+'px) scale('+preview.k+')';
-  }
+     the map ELEMENT carries a CSS preview transform, composed
+     with the bearing by paintMapTransform — scaled about the
+     place under the fingers, following their midpoint — so the
+     CURRENT tiles stay rendered, magnified, for the whole pinch,
+     and Leaflet is asked for exactly one integer zoom, inside
+     the range the tile layers serve, when the gesture ends
+     (commitGestureZoom). The same pattern as Leaflet's own
+     pinch: scale the view during the gesture, load tiles once,
+     on release.
+     The preview state is { on, k, ax, ay, mx, my }: the VISIBLE
+     scale k, the anchor's layer coordinates at the current
+     bearing (ax, ay), and the fingers' midpoint in layer
+     coordinates (mx, my). The visible scale is floored at
+     PREVIEW_MIN_K: the tile square is 1.6x the stage diagonal,
+     and at k >= 0.78 it provably covers the stage at any
+     bearing about any anchor (checked numerically over a grid
+     of bearings, anchors and drifts); below the floor the
+     square would shrink off the stage's edges and show the
+     dark page behind the map — the black area Naomi filmed
+     while pinching out and twisting.
+     The floor constrains only what is PAINTED: the commit still
+     uses the fingers' true ratio (gesture.kTrue), so a deep
+     pinch-out still lands its full zoom on release. */
+  var PREVIEW_MIN_K=0.78;
+  var preview={ on:false, k:1, ax:0, ay:0, mx:0, my:0 };
   function resetPreview(){
-    preview.k=1; preview.tx=0; preview.ty=0;
-    $('mapFixed').style.transform='';
+    preview.on=false; preview.k=1;
+    paintMapTransform();
   }
   function startGesture(){
     var ids=ptrIds();
@@ -3206,7 +3303,7 @@ body.rail-labels .test-panel{ left:324px; }
     gesture={ id1:ids[0], id2:ids[1],
       a0:Math.atan2(p2.y-p1.y, p2.x-p1.x),
       d0:Math.max(20, Math.hypot(p2.x-p1.x, p2.y-p1.y)),
-      b0:bearing, z0:map.getZoom(), k0:preview.k,
+      b0:bearing, z0:map.getZoom(), k0:1, kTrue:1,
       mx:mx, my:my,
       mfL:mfRect.left, mfT:mfRect.top, cx:mfRect.width/2, cy:mfRect.height/2,
       ax:mx-mfRect.left, ay:my-mfRect.top,
@@ -3239,21 +3336,31 @@ body.rail-labels .test-panel{ left:324px; }
     var z=gesture.z0 + Math.log(k/gesture.k0)/Math.LN2;
     if(z>18) k=gesture.k0*Math.pow(2, 18-gesture.z0);
     else if(z<3) k=gesture.k0*Math.pow(2, 3-gesture.z0);
-    preview.k=k; preview.ox=ax; preview.oy=ay;
-    preview.tx=(mx-gesture.mfL)-ax; preview.ty=(my-gesture.mfT)-ay;
-    applyPreview();
+    gesture.kTrue=k;
+    /* Paint the preview on the map element (see paintMapTransform):
+       the anchor at its current-bearing layer position, the
+       fingers' midpoint in layer coordinates, and the visible
+       scale floored at the coverage limit — the commit below
+       still uses the true ratio, gesture.kTrue. */
+    preview.on=true;
+    preview.k=Math.max(k, PREVIEW_MIN_K);
+    preview.ax=ax; preview.ay=ay;
+    preview.mx=mx-gesture.mfL; preview.my=my-gesture.mfT;
+    paintMapTransform();
   }
   /* One Leaflet zoom for the whole pinch: the nearest integer zoom
      inside the range the tile layers actually serve (3..18), so the
-     map can never land on a zoom level with no tiles. The preview
-     transform is cleared in the same synchronous block, before the
-     browser paints, so the screen goes straight from the magnified
+     map can never land on a zoom level with no tiles. The zoom is
+     computed from the fingers' TRUE ratio (gesture.kTrue), not the
+     floored scale that was painted. The preview transform is
+     cleared in the same synchronous block, before the browser
+     paints, so the screen goes straight from the magnified
      preview to the committed tiles — no black frame between. The
      anchor correction then puts the place that was under the
      fingers back under their midpoint, as before. */
   function commitGestureZoom(){
     if(!gesture || !map) return;
-    var zT=clamp(Math.round(gesture.z0 + Math.log(preview.k/gesture.k0)/Math.LN2), 3, 18);
+    var zT=clamp(Math.round(gesture.z0 + Math.log(gesture.kTrue/gesture.k0)/Math.LN2), 3, 18);
     var mx=gesture.mx, my=gesture.my, anchor=gesture.anchor;
     resetPreview();
     map.options.zoomSnap=1;

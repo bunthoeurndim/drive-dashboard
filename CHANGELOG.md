@@ -333,3 +333,31 @@
 - Honest limit: the live Google page itself couldn't be exercised in the
   sandbox (google.com blocked there) — Naomi's phone is the check for
   Google's panel rendering inside the now fully visible frame.
+
+## 2026-11-29 — v0.6.3 (map black areas, GNav broken page)
+
+- Home map black areas: the pinch/twist preview used to transform the
+  whole map layer — background and all — so pinching in shrank the layer
+  itself and exposed the near-black page behind it as black bars, and
+  the tile square (exactly one stage diagonal wide) had no spare margin.
+  The preview now transforms only the map element, composed with the
+  bearing in a single transform; the layer never moves; the tile square
+  is 1.6x the diagonal; and the painted pinch scale is floored at the
+  coverage limit (0.78) while the release still commits the fingers'
+  true zoom — no black area at any point of a zoom or twist. Verified
+  by simulation (0 coverage failures across 11 bearings x 7 anchors x
+  5 scales x 3 drifts x 8 stage points) and a jsdom drive of the
+  shipped code.
+- GNav broken page: the full google.com/maps page cannot live in a
+  frame — Google answers it with X-Frame-Options: SAMEORIGIN (read off
+  the live response headers), which is exactly the broken-page icon in
+  the video. GNav now loads Google's frameable embed endpoint instead,
+  verified by real GETs (view/search/directions forms each return HTTP
+  200 with NO X-Frame-Options on the final response), with the
+  dashboard's own "Find a place" pill (loads the place in the embed)
+  and Directions sheet (loads a real Google route in the embed: Drive /
+  Two-wheeler / Walk / Public transport); the Google Maps app deeplink
+  stays blocked.
+- Trade-off: the embed cannot restore the full page's in-frame place
+  cards or long-press pin drops — those exist only on the page Google
+  refuses to frame.
