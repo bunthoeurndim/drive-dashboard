@@ -379,3 +379,36 @@
 - Honest limit: live Google rendering inside the frame can't be
   exercised in the sandbox (google.com blocked there) — Naomi's phone
   is the check.
+
+## 2026-11-29 — v0.6.5 (GNav place-card Directions button)
+
+- Fixed the dead Directions button in GNav's place card. Diagnosis: the
+  circled button is drawn by Google inside the cross-origin embed, where
+  it is a link that opens the route in a new browser tab — and the GNav
+  frame's sandbox deliberately has no popup permission, because that same
+  permission is what would let Google's "Open app" button escape to the
+  Maps app. So the browser silently swallowed every tap, and since the
+  frame is cross-origin the page cannot see or reroute clicks inside it;
+  relaxing the sandbox for that one button would reopen the deeplink.
+- Fix: a GNav search now also geocodes the place (Nominatim). When the
+  geocode lands, the frame swaps to the pin view at the place's
+  coordinates and the dashboard shows its OWN place card in the same
+  top-left spot — place name, address, and a blue Directions button
+  that actually works: tapping it fills the Directions sheet's
+  destination with the place and routes from the phone's GPS at once,
+  using the place's exact coordinates, with the sheet left open so
+  Drive/Two-wheeler/Walk/Public transport still re-route. The bottom
+  Directions button also pre-fills the sheet with the shown place. If
+  geocoding fails, the previous embed search stands unchanged and the
+  sheet still pre-fills the searched name.
+- Honest limit: a place tapped directly on the map inside GNav still
+  raises Google's own in-frame card, whose new-tab buttons stay blocked
+  by the same sandbox — the page cannot know which place was tapped
+  across the frame boundary — but the dashboard's Directions button/
+  sheet remains the working route from there. Home and all other
+  screens are untouched, and the deeplink stays blocked.
+- Test: jsdom harness driving the shipped page, 27/27 assertions pass
+  (search -> geocode -> pin view + dashboard card, Directions routes
+  by coordinates, walk re-routing, geocode-failure fallback, late
+  geocode guard). Live Google/Nominatim traffic couldn't be exercised
+  in the sandbox — Naomi's phone is the check.

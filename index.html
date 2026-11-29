@@ -34,7 +34,13 @@
   dashboard's own chrome supplying what the embed leaves out: the
   "Find a place" pill loads the place in the embed (q=), and the
   Directions sheet loads a real Google route in the embed
-  (saddr / daddr / dirflg). What the embed cannot give back is
+  (saddr / daddr / dirflg). The embed's own place card is not
+  used either: its Directions button is a new-tab link, and the
+  sandbox that blocks the app deeplink grants no popup
+  permission, so taps on it were silently swallowed — instead a
+  search geocodes the place and the dashboard shows its own
+  place card at the same top-left spot, with a Directions
+  button that routes. What the embed cannot give back is
   the full page's in-frame place cards and long-press pin drops;
   those exist only on the page Google will not frame. The Google
   Maps app deeplink stays blocked: the frame is sandboxed without
@@ -519,7 +525,7 @@ body.rail-labels .eta-chip{ left:1292px; }
 .gnav-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:transparent; }
 #gnavScreen{ pointer-events:none; }
 #gnavScreen .gnav-search, #gnavScreen .gnav-side, #gnavScreen .gnav-loc,
-#gnavScreen .gnav-dirbtn, #gnavScreen .gnav-sheet{ pointer-events:auto; }
+#gnavScreen .gnav-dirbtn, #gnavScreen .gnav-sheet, #gnavScreen .gnav-place{ pointer-events:auto; }
 /* While GNav is open, its map layer replaces the Home map — so the
    Home chrome that normally floats over that map (search pill,
    clock/weather cluster, maneuver/speed/media cards, map controls,
@@ -568,6 +574,36 @@ body.rail-labels .gnav-bottom{ left:324px; }
 .gnav-dirbtn{ display:inline-flex; align-items:center; gap:12px; background:#1a56db; color:#fff;
   border-radius:999px; padding:18px 28px; font-size:22px; font-weight:800;
   box-shadow:0 14px 34px rgba(0,0,0,.45); }
+/* Place card — the dashboard's own, standing at the frame's
+   top-left where Google's embed card appears after a search.
+   Google's in-frame card cannot be used: its Directions button
+   (the small blue diamond beside "Open in Maps") is a new-tab
+   link, and the frame's sandbox — the same one that blocks the
+   Maps app deeplink — grants no popup permission, so the
+   browser swallows taps on it (see the GNav script note). This
+   card is real dashboard chrome, so its Directions button
+   works: it opens the sheet with the destination filled in and
+   routes at once. It is shown only for a place the dashboard
+   itself searched for and geocoded; the frame then shows the
+   pin view (a coordinates query), which draws no card of
+   Google's own, so the two never stack. */
+.gnav-place{ position:absolute; top:146px; left:176px; z-index:3; max-width:660px;
+  display:flex; align-items:center; gap:18px;
+  background:rgba(23,24,28,.96); border:1px solid var(--line); border-radius:24px;
+  padding:20px 22px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
+body.rail-labels .gnav-place{ left:340px; }
+.gnav-place .gp-main{ flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.gnav-place .gp-name{ font-size:27px; font-weight:800; color:#fff;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gnav-place .gp-addr{ font-size:19px; font-weight:600; color:var(--mut);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.gnav-place .gp-dir{ flex:none; display:inline-flex; align-items:center; gap:10px;
+  background:#1a56db; color:#fff; border-radius:999px; padding:14px 22px;
+  font-size:20px; font-weight:800; }
+.gnav-place .gp-dir .gp-dir-ic{ display:flex; flex:none; }
+.gnav-place .gp-x{ flex:none; width:44px; height:44px; border-radius:50%;
+  background:rgba(255,255,255,.07); color:var(--mut); font-size:18px;
+  display:flex; align-items:center; justify-content:center; }
 /* Directions sheet — the screenshot's bottom sheet: dark panel,
    centred title, three big blue mode circles, then Public
    transport as a centred label over outlined circles. Origin and
@@ -1123,6 +1159,23 @@ body.rail-labels .test-panel{ left:324px; }
             <span class="gnav-chip"><span class="g-dot"></span>GNav · Google Maps</span>
             <button class="gnav-close" id="gnavClose" type="button">Back to Home</button>
           </div>
+        </div>
+        <!-- Place card: the dashboard's own card for the place a
+             search found, standing at the frame's top-left where
+             Google's embed card would appear. Google's card is
+             not used — its Directions button is a new-tab link
+             the frame's sandbox (the deeplink block) silently
+             swallows, so taps on it did nothing. This card's
+             Directions button is dashboard chrome and works: it
+             opens the sheet with the destination filled in and
+             routes at once. Filled and shown by gnavSearch. -->
+        <div class="gnav-place" id="gnavPlace" hidden>
+          <div class="gp-main">
+            <span class="gp-name" id="gnavPlaceName"></span>
+            <span class="gp-addr" id="gnavPlaceAddr"></span>
+          </div>
+          <button class="gp-dir" id="gnavPlaceDir" type="button"><span class="gp-dir-ic" id="gnavPlaceDirIc"></span>Directions</button>
+          <button class="gp-x" id="gnavPlaceX" type="button" aria-label="Dismiss place">✕</button>
         </div>
         <div class="gnav-bottom">
           <button class="gnav-loc" id="gnavLoc" type="button" hidden>
@@ -1828,6 +1881,7 @@ body.rail-labels .test-panel{ left:324px; }
   var IC={
     home:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg>',
     nav:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 19-7-4-7 4z"/></svg>',
+    dir:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 9-9 9-9-9z"/><path d="M9.6 15.4v-2a1 1 0 011-1h3.6M12.8 9.9l2 2.1-2 2.1"/></svg>',
     media:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l6 3.5-6 3.5z"/></svg>',
     radio:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 010-7M15.5 8.5a5 5 0 010 7M5.6 18.4a9 9 0 010-12.8M18.4 5.6a9 9 0 010 12.8"/></svg>',
     apps:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -2062,6 +2116,32 @@ body.rail-labels .test-panel{ left:324px; }
      page's in-frame place cards and long-press pin drops — those
      exist only on the page Google will not frame.
 
+     The embed does draw a small place card of its own for a
+     searched place — and its Directions button (the small blue
+     diamond beside "Open in Maps", top-left of the frame) is
+     dead by construction: inside the frame it is a link that
+     opens the route in a NEW TAB, and the sandbox below grants
+     no popup permission — the very permission whose absence
+     blocks the Maps app deeplink — so the browser swallows the
+     tap and nothing at all happens (Naomi, 2026-11-29: "Why
+     this direction button can't be clicked?"). The frame is
+     cross-origin, so this page cannot see, intercept or repair
+     clicks inside it, and the sandbox cannot be relaxed for
+     that one button without opening the deeplink too. So a
+     search now also geocodes the place (Nominatim, as elsewhere
+     in this page): when a result comes back, the frame swaps to
+     the pin view at the place's coordinates — a coordinates
+     query, which draws no card of Google's — and the dashboard
+     shows its OWN place card at the same top-left spot, whose
+     Directions button is real chrome: it fills the sheet's
+     destination with the place and routes at once. If geocoding
+     fails, the embed's own search (and its card) stays as it
+     was, and the sheet still pre-fills the searched name. A
+     place tapped inside the map still raises Google's card —
+     the page cannot know which place was tapped across the
+     frame boundary — but the dashboard's Directions button and
+     sheet remain the working route from there.
+
      The Google Maps app deeplink stays BLOCKED, three ways:
      1. The frame is sandboxed WITHOUT allow-popups and WITHOUT
         allow-top-navigation, so nothing inside Google's page —
@@ -2091,6 +2171,16 @@ body.rail-labels .test-panel{ left:324px; }
      the bicycling profile, as the first embed build did. */
   var GNAV_DIRFLG={ drive:'d', two:'b', walk:'w', transit:'r' };
   var gnavMode='drive', gnavLoaded=false;
+  /* The place the current GNav card is about: set by every
+     search, geocoded when Nominatim answers (see the section
+     note). lat/lng stay null until then; the name alone still
+     lets the Directions sheet pre-fill its destination. */
+  var gnavPlace=null;
+  /* Bumped by every frame load GNav requests, so a slow geocode
+     answer can tell whether the frame has since been asked for
+     something else (a route, a re-centre) and must not be
+     swapped back to a pin view over the top of it. */
+  var gnavFrameSeq=0;
   function gnavStatus(t){
     var n=$('gnavNote');
     if(t){ n.textContent=t; n.hidden=false; } else { n.hidden=true; }
@@ -2107,6 +2197,7 @@ body.rail-labels .test-panel{ left:324px; }
     return GNAV_WEB+'?q='+ll[0]+','+ll[1]+'&z=14&output=embed';
   }
   function gnavSetFrame(url){
+    gnavFrameSeq++;
     gnavStatus('Loading Google Maps…');
     $('gnavFrame').src=url;
     gnavLoaded=true;
@@ -2128,8 +2219,10 @@ body.rail-labels .test-panel{ left:324px; }
   /* The bottom stack shows exactly one state: the Directions
      sheet (with the "Your location" pill floating above it), or
      the Directions button. The searched place's pin and the
-     routes are Google's own, drawn by the embed; the sheet is
-     how directions are asked for, since the embed has none. */
+     routes are Google's own, drawn by the embed; the sheet —
+     or the place card at the frame's top-left — is how
+     directions are asked for, the embed's own Directions
+     button being a new-tab link the sandbox leaves dead. */
   function gnavRefreshBottom(){
     var sheetOpen=!$('gnavSheet').hidden;
     $('gnavLoc').hidden=!sheetOpen;
@@ -2143,16 +2236,53 @@ body.rail-labels .test-panel{ left:324px; }
     $('gnavSheet').hidden=!open;
     gnavRefreshBottom();
   }
-  /* Search: the query opens in the embed — Google's map centres
-     on the place and pins it. Directions from there is the
-     dashboard's own sheet below (the embed has no in-frame
-     Directions action of its own). Also how an intercepted
+  /* The dashboard's own place card (see the section note):
+     shown for the place a search geocoded, at the frame's
+     top-left, where Google's embed card would have stood. */
+  function gnavPlaceCardShow(show){
+    var card=$('gnavPlace');
+    if(show && gnavPlace){
+      $('gnavPlaceName').textContent=gnavPlace.name;
+      var addr=$('gnavPlaceAddr');
+      addr.textContent=gnavPlace.addr||'';
+      addr.style.display=gnavPlace.addr? '' : 'none';
+      card.hidden=false;
+    } else {
+      card.hidden=true;
+    }
+  }
+  /* Search: the query opens in the embed at once — Google's map
+     centres on the place and pins it — and the place is also
+     geocoded (Nominatim, the pattern the Home search uses).
+     When the geocode lands and the frame has not been asked for
+     anything else since, the frame swaps to the pin view at the
+     place's coordinates and the dashboard's own place card
+     replaces Google's (whose Directions button the sandbox
+     leaves dead — see the section note). Also how an intercepted
      deeplink's place is shown. */
   function gnavSearch(q){
     q=(q||'').replace(/^\s+|\s+$/g,'');
     if(!q) return;
     gnavSheet(false);
+    gnavPlace={ name:q, addr:'', lat:null, lng:null };
+    gnavPlaceCardShow(false);
     gnavSetFrame(GNAV_WEB+'?q='+encodeURIComponent(q)+'&output=embed');
+    if(typeof fetch!=='function') return;
+    var mark=gnavFrameSeq;
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=kh&q='+encodeURIComponent(q+', Phnom Penh'))
+      .then(function(r){ return r.json(); })
+      .then(function(res){
+        if(!res || !res.length) return;
+        if(mark!==gnavFrameSeq || !gnavPlace || gnavPlace.name!==q) return;
+        var lat=parseFloat(res[0].lat), lng=parseFloat(res[0].lon);
+        if(!isFinite(lat) || !isFinite(lng)) return;
+        var parts=String(res[0].display_name||q).split(',').map(function(s){ return s.replace(/^\s+|\s+$/g,''); });
+        var addr=parts.slice(1).filter(function(s){ return s && s!=='Cambodia'; }).slice(0,3).join(', ');
+        gnavPlace={ name:parts[0]||q, addr:addr, lat:lat, lng:lng };
+        gnavSetFrame(GNAV_WEB+'?q='+lat+','+lng+'&z=16&output=embed');
+        gnavPlaceCardShow(true);
+      })
+      .catch(function(){ /* offline: the embed search above stands */ });
   }
   /* Directions "Go": the embed's directions mode (saddr/daddr)
      with the sheet's travel mode as dirflg; the embed draws
@@ -2166,8 +2296,16 @@ body.rail-labels .test-panel{ left:324px; }
       var loc=PhoneBridge.getLocation();
       from=(loc.lat && loc.lng)? (loc.lat+','+loc.lng) : 'Phnom Penh';
     }
+    /* Routing to the card's place uses its geocoded coordinates
+       while the destination field still names it — precise, and
+       immune to another place sharing the name. The card itself
+       steps aside: the route view replaces it. */
+    var dest=to;
+    if(gnavPlace && gnavPlace.lat!==null && to===gnavPlace.name)
+      dest=gnavPlace.lat+','+gnavPlace.lng;
+    gnavPlaceCardShow(false);
     gnavSetFrame(GNAV_WEB+'?saddr='+encodeURIComponent(from)
-      +'&daddr='+encodeURIComponent(to)
+      +'&daddr='+encodeURIComponent(dest)
       +'&dirflg='+(GNAV_DIRFLG[gnavMode]||'d')
       +'&output=embed');
   }
@@ -2218,6 +2356,7 @@ body.rail-labels .test-panel{ left:324px; }
   $('gnavGo').innerHTML=IC.arrow;
   $('gnavLocIc').innerHTML=IC.target;
   $('gnavDirIc').innerHTML=IC.nav;
+  $('gnavPlaceDirIc').innerHTML=IC.dir;
   $('gmDrive').innerHTML=IC.car;
   $('gmTwo').innerHTML=IC.moto;
   $('gmWalk').innerHTML=IC.walk;
@@ -2228,7 +2367,25 @@ body.rail-labels .test-panel{ left:324px; }
   $('gnavForm').addEventListener('submit', function(ev){
     ev.preventDefault(); gnavSearch($('gnavInput').value);
   });
-  $('gnavDirBtn').addEventListener('click', function(){ gnavSheet(true); });
+  $('gnavDirBtn').addEventListener('click', function(){
+    /* The sheet opens with the shown place as its destination
+       when nothing is typed yet — the working path to directions
+       for a place whose card is up (Google's in-frame Directions
+       button being dead, the sheet is how they are asked for). */
+    if(gnavPlace && !$('gnavTo').value.replace(/^\s+|\s+$/g,''))
+      $('gnavTo').value=gnavPlace.name;
+    gnavSheet(true);
+  });
+  /* The place card's own Directions button: fill the sheet's
+     destination with the card's place and route at once — what
+     Google's diamond button would do if the sandbox let it. */
+  $('gnavPlaceDir').addEventListener('click', function(){
+    if(!gnavPlace) return;
+    $('gnavTo').value=gnavPlace.name;
+    gnavSheet(true);
+    gnavDirections();
+  });
+  $('gnavPlaceX').addEventListener('click', function(){ gnavPlaceCardShow(false); });
   $('gnavSheetX').addEventListener('click', function(){ gnavSheet(false); });
   $('gnavDirForm').addEventListener('submit', function(ev){
     ev.preventDefault(); gnavDirections();
@@ -2240,7 +2397,7 @@ body.rail-labels .test-panel{ left:324px; }
      phone's GPS. */
   $('gnavLoc').addEventListener('click', function(){
     var loc=PhoneBridge.getLocation();
-    if(loc.lat && loc.lng) gnavSetFrame(gnavViewUrl());
+    if(loc.lat && loc.lng){ gnavPlaceCardShow(false); gnavSetFrame(gnavViewUrl()); }
     else toast('No GPS fix from the phone yet');
   });
   $('gnavClose').addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
@@ -4252,6 +4409,8 @@ body.rail-labels .test-panel{ left:324px; }
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavFrameSrc:function(){ var f=$('gnavFrame'); return f? (f.getAttribute('src')||'') : ''; },
     gnavLoaded:function(){ return gnavLoaded; },
+    gnavPlace:function(){ return gnavPlace? { name:gnavPlace.name, addr:gnavPlace.addr, lat:gnavPlace.lat, lng:gnavPlace.lng } : null; },
+    gnavPlaceCard:function(){ return !$('gnavPlace').hidden; },
     gnavMode:function(){ return gnavMode; }, gnavSetMode:gnavSetMode,
     gnavSheet:function(open){ if(open===undefined) return !$('gnavSheet').hidden; gnavSheet(open); },
     deeplinkTarget:gnavDeeplinkTarget,
