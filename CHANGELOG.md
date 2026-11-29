@@ -412,3 +412,45 @@
   by coordinates, walk re-routing, geocode-failure fallback, late
   geocode guard). Live Google/Nominatim traffic couldn't be exercised
   in the sandbox — Naomi's phone is the check.
+
+## 2026-11-29 — v0.7.0 (Radio/Podcasts play sound, Media complete, audio-focus rules)
+
+- Radio & Podcasts now actually plays sound. Root cause: stations
+  existed only as fake media-session metadata — no stream address and
+  no audio player existed anywhere. Now every station/episode carries
+  a real stream URL (verified live: SomaFM Groove Salad and Fluid, BBC
+  World Service, two real NPR Up First podcast episodes) and the
+  dashboard plays them with its own audio player: tapping a station
+  starts real playback, pauses the phone's own media (audio focus),
+  and opens the Media screen.
+- Media page is a complete working player, not static: live now-playing
+  from the phone's media session via the bridge (title, artist, album
+  art, position, duration), working Previous / Play-Pause / Next, the
+  Samsung One UI progress bar with tap-to-seek, a tappable queue,
+  volume slider (drives the stream player's volume while a stream
+  plays, the phone's media volume otherwise). Home media pill stays in
+  sync with it.
+- Audio-focus rules defined and implemented (one source at a time):
+  station/podcast tap pauses the phone and starts the stream; phone
+  queue tap (or the phone starting playback) stops the stream and
+  returns to the phone session; Next/Prev step within the current
+  source only and never mix lists; Play/Pause and volume act on the
+  current source. Current source labelled identically on the Home pill
+  and Media screen — "Radio — Live", "Radio — Podcast", or
+  "Phone — Spotify" — and the Media queue header names the phone's app
+  even while a stream is current, since the queue is always the
+  phone's list.
+- Next/Prev-during-stream bug fixed: streamStep now steps only through
+  the station/episode list (re-derives position from the loaded stream
+  itself), loads the target's stream URL and sets it playing.
+- Swap: Bayon Radio FM 95.0 and RFI replaced — neither has a working
+  public stream (Bayon's listed unavailable; RFI's endpoint no longer
+  answers); Groove Salad and BBC World Service took their places. A
+  working Bayon stream URL can be dropped straight back in.
+- Test: 30/30 + 52/52 harness assertions pass (Next steps Groove Salad
+  -> Lo-fi -> BBC -> Tech in Khmer -> Daily Commute -> wraps to Groove
+  Salad, Prev wraps back, via Media and Home-pill buttons; source
+  labels; queue tap returns to phone; phone play takes session back).
+  Honest limit: audible playback itself couldn't be exercised in the
+  sandbox (jsdom can't decode audio, external hosts blocked) — streams
+  verified at HTTP level; Naomi's phone is the final sound check.
