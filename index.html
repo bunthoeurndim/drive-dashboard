@@ -454,15 +454,20 @@ body.rail-labels .eta-chip{ left:1292px; }
 .toast.show{ opacity:1; transform:translate(-50%, 0); }
 
 /* GNav screen — the FULL Google Maps web page (google.com/maps)
-   in a frame, filling the whole stage, with the dashboard's
-   Google-style chrome over it: floating dark "Find a place" pill,
+   in a frame inset to the stage's viewable area, with the
+   dashboard's Google-style chrome over it: floating dark "Find a place" pill,
    "Your location" pill, Directions sheet with Drive / Two-wheeler /
    Walk as big blue circles and Public transport as an outlined
    row. Place cards, pins and routes are Google's own, inside the
    page (see the GNav script note). The frame lives in its own
    fixed layer (.gnav-map-fixed, z-1) OUTSIDE the scaled stage —
-   positioned by fit() to the stage box exactly like the Home map
-   layer. This section is only the chrome: it is transparent and
+   the layer is positioned by fit() to the stage box exactly like
+   the Home map layer, and fit() insets the frame INSIDE the layer
+   to the viewable area (right of the rail, below this top chrome
+   band), because Google anchors its own search box and
+   directions panel at the frame's top-left: at the stage corner
+   that panel hid behind the rail and the pill. This section is
+   only the chrome: it is transparent and
    pointer-transparent except for its own controls, so touches
    elsewhere fall through the stage to the frame beneath. The
    frame is sandboxed without popup/top-navigation permission, so
@@ -471,7 +476,7 @@ body.rail-labels .eta-chip{ left:1292px; }
    GNav script note). The rail (z-40) stays on top; floating
    elements offset past it like the other Home chrome. */
 .gnav-map-fixed{ position:fixed; left:0; top:0; z-index:1; overflow:hidden; background:#17181a; }
-.gnav-frame{ position:absolute; inset:0; width:100%; height:100%; border:0; display:block; background:#17181a; }
+.gnav-frame{ position:absolute; left:0; top:0; width:100%; height:100%; border:0; display:block; background:#17181a; }
 .gnav-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:transparent; }
 #gnavScreen{ pointer-events:none; }
 #gnavScreen .gnav-search, #gnavScreen .gnav-side, #gnavScreen .gnav-loc,
@@ -925,7 +930,11 @@ body.rail-labels .test-panel{ left:324px; }
 
 <!-- GNav frame layer: a SECOND fixed layer, above the Home map
      layer and below the stage, positioned by fit() to the same
-     stage box. It holds the FULL Google Maps web page in a frame
+     stage box. Inside it, fit() insets the frame to the viewable
+     area — right of the rail, below the GNav top chrome — so
+     Google's own top-left search / directions panel is fully on
+     screen, never hidden behind the rail or the pill. It holds
+     the FULL Google Maps web page in a frame
      (see the GNav CSS/script notes: the full web page offers
      Directions for a searched place, tap/long-press place cards
      and one-finger pan — the keyless output=embed frame could
@@ -1047,7 +1056,10 @@ body.rail-labels .test-panel{ left:324px; }
       </div>
 
       <!-- GNav screen: the FULL Google Maps web page fills the
-           whole stage (in the #gnavFixed layer under this chrome —
+           stage's viewable area (in the #gnavFixed layer under
+           this chrome, the frame inset right of the rail and
+           below the top chrome so Google's own top-left search /
+           directions panel stays fully visible —
            the full web page, not the keyless embed: it offers
            Directions for a searched place, tap/long-press place
            cards with Directions / Start / Save / Share, and
@@ -1634,6 +1646,27 @@ body.rail-labels .test-panel{ left:324px; }
         gf.style.left=left+'px'; gf.style.top=top+'px';
         gf.style.width=w+'px'; gf.style.height=h+'px';
         gf.style.right='auto'; gf.style.bottom='auto';
+        /* The frame INSIDE the layer is inset to the viewable
+           area. Google's page anchors its own search box and its
+           directions / place panel at the frame's TOP-LEFT corner;
+           when the frame started at the stage corner, that panel
+           sat hidden behind the rail on the left and the
+           dashboard's own "Find a place" pill on top — only
+           slivers of it peeked out. So the frame starts right of
+           the rail (160 design px, 324 with rail labels — the
+           same clearance the GNav chrome uses) and below the top
+           chrome band (130 design px: the pill's 30 top + 84
+           height + a gap), scaled by this pass's s. The layer's
+           dark background fills the strips outside the frame.
+           Inset in screen px here because the layer is unscaled. */
+        var gfr=$('gnavFrame');
+        if(gfr){
+          var gx=(document.body.classList.contains('rail-labels')? 324:160)*s;
+          var gy=130*s;
+          gfr.style.left=gx+'px'; gfr.style.top=gy+'px';
+          gfr.style.width=Math.max(50, w-gx)+'px';
+          gfr.style.height=Math.max(50, h-gy)+'px';
+        }
       }
       /* The rotating map element must stay a square whose side is
          the stage box's diagonal at ANY stage aspect (see the #map
@@ -1977,8 +2010,12 @@ body.rail-labels .test-panel{ left:324px; }
         same way.
      The frame lives in its own fixed layer (#gnavFixed,
      positioned by fit() like the Home map layer) under the GNav
-     chrome, and its src is set on first open only, so page load
-     never touches Google. Tapping Home (or Back) closes the
+     chrome; fit() insets the frame inside that layer to the
+     viewable area — right of the rail and below the top chrome
+     band — so Google's own top-left search box and directions
+     panel render fully on screen instead of hidden behind the
+     rail and the dashboard's pill. Its src is set on first open
+     only, so page load never touches Google. Tapping Home (or Back) closes the
      screen; the frame keeps its place while hidden. */
   var GNAV_WEB='https://www.google.com/maps';
   /* The web page's travel modes: the dir URL's travelmode values.
@@ -2185,6 +2222,10 @@ body.rail-labels .test-panel{ left:324px; }
     $('tpRailLabels').classList.toggle('on', railMode==='labels');
     syncSettingsUI();
     updateRailHint();
+    /* The GNav frame's left inset follows the rail width (see
+       fit()), so a rail-style change re-insets it at once, GNav
+       open or not. */
+    fit();
   }
   function setAccent(name){
     var ok=['green','ocean','amber','coral','violet'];

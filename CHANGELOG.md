@@ -316,3 +316,20 @@
 - Honest limit: the test sandbox blocks google.com entirely, so the live
   Google page itself couldn't be exercised here — Naomi's phone is the
   check for that, as with previous GNav builds.
+
+## 2026-11-29 — v0.6.2 (GNav Google map moved into viewable area)
+
+- Fixed: the Google Maps frame started at the stage's top-left corner,
+  so Google's own search box and directions panel — which Google anchors
+  at the frame's top-left — rendered hidden behind the dashboard rail on
+  the left and the dashboard's "Find a place" pill on top; only slivers
+  peeked out. The frame is now inset within its layer to the viewable
+  area: it starts right of the rail (160px clearance, 324px when the rail
+  shows labels) and below the top chrome band, and fills the rest of the
+  stage, so Google's whole page — panel included — is on screen.
+  Switching the rail style re-insets the frame immediately. Home and all
+  other screens are untouched, and the Google Maps app deeplink stays
+  blocked.
+- Honest limit: the live Google page itself couldn't be exercised in the
+  sandbox (google.com blocked there) — Naomi's phone is the check for
+  Google's panel rendering inside the now fully visible frame.
