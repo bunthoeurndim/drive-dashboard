@@ -2436,7 +2436,7 @@ body.rail-labels .test-panel{ left:324px; }
      embed (output=embed), and the dashboard chrome supplies the
      interactions the embed leaves out, through the embed's own
      URL modes:
-       plain view / your location: ?q=<lat>,<lng>&z=14
+       plain view / your location: ?ll=<lat>,<lng>&z=14
        search:                     ?q=<place>
        directions:                 ?saddr=<from>&daddr=<to>&dirflg=<mode>
      The map, the searched place's pin and the drawn routes are
@@ -2518,11 +2518,19 @@ body.rail-labels .test-panel{ left:324px; }
     return (loc.lat && loc.lng)? [loc.lat, loc.lng] : HOME_LATLNG;
   }
   /* The plain map view, centred on the phone's GPS (or Phnom
-     Penh before a fix): the embed queried with the coordinates,
-     which centres the map there and pins the spot. */
+     Penh before a fix). Centring uses ll=<lat>,<lng>, NOT
+     q=<lat>,<lng>: a q= query makes Google drop a red pin at
+     the coordinates, which reads as a searched place, not as
+     "you are here". ll= centres the map on the spot and drops
+     no pin. Honest limit: Google's keyless embed has no
+     blue-dot location layer of its own, so the embed itself
+     cannot draw a blue dot — centring without a pin is the
+     closest it gets. The real Google-style blue dot lives on
+     the Home map, which this page draws itself from the
+     phone's GPS. */
   function gnavViewUrl(){
     var ll=gnavHomeLL();
-    return GNAV_WEB+'?q='+ll[0]+','+ll[1]+'&z=14&output=embed';
+    return GNAV_WEB+'?ll='+ll[0]+','+ll[1]+'&z=14&output=embed';
   }
   function gnavSetFrame(url){
     gnavFrameSeq++;

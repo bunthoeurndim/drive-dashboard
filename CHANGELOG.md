@@ -570,3 +570,15 @@
   no longer recolours when the app accent changes (the route line
   still follows the accent). Live GPS movement on the phone is the
   final check.
+
+## 2026-11-29 — v0.7.6 (GNav "Your location" no red pin)
+
+- GNav: gnavViewUrl() now centres with ll=<lat>,<lng> instead of
+  q=<lat>,<lng>, so Google's embed centres on the phone's GPS
+  without dropping a red pin. Search pins and directions still
+  use q=/saddr/daddr as before.
+- Honest limit noted in code: Google's embed has no blue-dot
+  location layer — centring without a pin is the closest it gets,
+  and the real blue dot lives on the Home map.
+- Test: source-verified; live blue-dot rendering inside Google's
+  cross-origin embed cannot be verified from the page.
