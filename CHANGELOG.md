@@ -615,3 +615,22 @@
   mirror verified live from the VM for Phnom Penh; live rows on
   Naomi's phone are the final check (sandbox blocks the places
   hosts).
+
+## 2026-11-29 — v0.7.9 (Notifications full)
+
+- Notifications is now a full-stage screen grouped by app
+  (app icon tile + name + count per group), rows with sender,
+  message preview and time.
+- Tap a row to open its app via the bridge; swipe a row or tap
+  its X to dismiss just that one; Clear all empties the list.
+- Red unread badge on the rail item tracks the count live as
+  notifications arrive or are dismissed; new arrivals land at
+  the top of the open screen, highlighted.
+- Mock bridge supplies richer test data (7 notifications across
+  Telegram, Messenger, ABA Bank, Gmail, Calendar) and a scripted
+  new arrival every ~45 s so the live behaviour can be tried.
+- On-screen note: in this preview the notifications are test
+  data; live phone notifications need the phone bridge in the
+  car app.
+- Test: source-verified (node --check, badge/render/dismiss
+  wiring checked); live phone notifications are the final check.
