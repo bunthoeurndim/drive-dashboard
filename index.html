@@ -888,6 +888,18 @@ body.rail-labels .fs-inner{ padding-left:330px; }
 .prow .p-small{ display:block; font-size:19px; font-weight:600; color:var(--mut); }
 .prow.on{ border-color:color-mix(in srgb, var(--grn-bright) 85%, transparent);
   background:color-mix(in srgb, var(--grn-deep) 72%, transparent); }
+/* Nearby Places rows: the main area routes to the place on the
+   Home map; the star is a separate button beside it (a button
+   cannot live inside another button) and saves the place into
+   the same saved list the Home search panel shows. The Nearby
+   search box reuses the Radio screen's .rb-search styling. */
+.near-row{ padding:0; }
+.near-main{ flex:1; min-width:0; display:flex; align-items:center; gap:20px;
+  text-align:left; color:#fff; padding:20px 4px 20px 26px; }
+.near-star{ flex:none; width:78px; align-self:stretch; display:flex; align-items:center; justify-content:center;
+  font-size:33px; line-height:1; color:var(--dim); }
+.near-star.on{ color:var(--amber); }
+.near-search{ margin-bottom:20px; }
 
 /* Radio & Podcasts player bar — radio has its OWN play screen:
    when a station or episode is loaded, this bar sits at the top
@@ -1520,21 +1532,39 @@ body.rail-labels .test-panel{ left:324px; }
       </section>
 
       <!-- Nearby Places screen: real places around the phone's GPS
-           position, looked up on OpenStreetMap (Overpass) — the
-           same source as the Home map's speed limit. Distances are
-           computed from the GPS fix; tapping a place routes to it
-           on the Home map. -->
+           position, looked up live on OpenStreetMap (Overpass) —
+           the same source as the Home map's speed limit. Category
+           chips (Food, Fuel, Parking, Pharmacy, ATM, Coffee) or a
+           name search (Nominatim); every row shows the place's
+           category, its distance from the GPS fix and its driving
+           and walking times (OSRM table service). Tapping a place
+           routes to it on the Home map; the star saves it into the
+           saved-places list. Full-stage like Media/Weather — solid
+           background, no map shows through. When the places
+           service cannot be reached the screen says so and offers
+           Retry — no invented places, ever. -->
       <section class="full-screen" id="nearbyScreen" hidden aria-label="Nearby places">
         <div class="fs-inner">
           <div class="fs-head">
-            <div><h2>Nearby Places</h2><div class="fs-sub">Around your phone's GPS position</div></div>
+            <div><h2>Nearby Places</h2><div class="fs-sub" id="nearSub">Around your phone's GPS position</div></div>
             <div class="fs-head-r">
               <span class="src-tag net">GPS · phone internet</span>
               <button class="fs-close" type="button" data-close-screen>Back to Home</button>
             </div>
           </div>
+          <div class="rb-search near-search">
+            <span class="rs-ic" id="nearSearchIcon"></span>
+            <input type="text" id="nearSearch" placeholder="Search places by name — a shop, a market, a street…" aria-label="Search places by name" autocomplete="off">
+            <button type="button" class="rb-search-clear" id="nearSearchClear" hidden>Clear</button>
+          </div>
           <div class="chip-row" id="nearChips" role="group" aria-label="Place category"></div>
-          <div class="fs-scroll"><div class="prow-list" id="nearList"></div></div>
+          <div class="fs-scroll">
+            <div id="nearSearchWrap" hidden>
+              <div class="list-head">Search results <span class="lh-note" id="nearSearchNote"></span></div>
+              <div class="prow-list" id="nearSearchList"></div>
+            </div>
+            <div id="nearMainWrap"><div class="prow-list" id="nearList"></div></div>
+          </div>
         </div>
       </section>
 
@@ -4707,22 +4737,80 @@ body.rail-labels .test-panel{ left:324px; }
   });
 
   /* ---------- Nearby Places screen ----------
-     Real places around the phone's GPS position from OpenStreetMap
-     (Overpass — the same source as the speed-limit lookup, so no
-     new dependency): nodes/ways with the category's amenity tag
-     within 3 km, distance computed from the GPS fix, nearest first.
-     Category chips follow the prototype (All / Fuel / Food /
-     Parking / Charging). Tapping a place routes to it on the Home
-     map (navRouteTo). A failed lookup says so and offers Retry —
-     no invented places, ever. */
+     Real places around the phone's GPS position, fetched live
+     from OpenStreetMap: category chips query Overpass (the same
+     source as the speed-limit lookup) for nodes/ways carrying the
+     category's tags within 4 km of the GPS fix; the search box
+     queries Nominatim by name, biased to the area around the fix.
+     Every row shows the place's category, its distance from the
+     GPS fix and its driving and walking times — the times (and
+     the road distance) come from one OSRM table call per list;
+     if OSRM cannot be reached they are estimated from the
+     straight-line distance at typical city speeds instead of
+     being left blank. Tapping a place routes to it on the Home
+     map (navRouteTo); the star saves it into the same saved
+     list the Home search panel shows (toggleSaved). A failed
+     lookup says so and offers Retry — no invented places, ever.
+     The per-category cache is dropped when the GPS fix has moved
+     more than ~500 m since it was filled, so distances never go
+     stale behind the driver's back. */
   var NEAR_CATS=[
-    { id:'all', name:'All', q:'["amenity"~"fuel|cafe|restaurant|fast_food|parking|charging_station"]' },
-    { id:'fuel', name:'Fuel', q:'["amenity"="fuel"]' },
-    { id:'food', name:'Food', q:'["amenity"~"cafe|restaurant|fast_food"]' },
-    { id:'parking', name:'Parking', q:'["amenity"="parking"]' },
-    { id:'charging', name:'Charging', q:'["amenity"="charging_station"]' }
+    { id:'all', name:'All', filters:['["amenity"~"fuel|cafe|restaurant|fast_food|parking|pharmacy|atm|bank"]', '["atm"="yes"]'] },
+    { id:'food', name:'Food', filters:['["amenity"~"cafe|restaurant|fast_food"]'] },
+    { id:'fuel', name:'Fuel', filters:['["amenity"="fuel"]'] },
+    { id:'parking', name:'Parking', filters:['["amenity"="parking"]'] },
+    { id:'pharmacy', name:'Pharmacy', filters:['["amenity"="pharmacy"]'] },
+    { id:'atm', name:'ATM', filters:['["amenity"="atm"]', '["atm"="yes"]'] },
+    { id:'coffee', name:'Coffee', filters:['["amenity"="cafe"]'] }
   ];
-  var nearCat='all', nearCache={}, nearLoading=false;
+  var NEAR_KIND={ fuel:'Fuel', cafe:'Coffee', restaurant:'Restaurant', fast_food:'Fast food',
+    parking:'Parking', pharmacy:'Pharmacy', atm:'ATM', bank:'Bank' };
+  var NEAR_RADIUS=4000, NEAR_LIMIT=15;
+  var nearCat='all', nearCache={}, nearLoading=false, nearFailed=false, nearOrigin=null;
+  var nearResults=[];
+  var nearQuery='', nearSearchResults=[], nearSearchState='idle', nearSearchTimer=null;
+  function nearGpsOrigin(){
+    var loc=PhoneBridge.getLocation();
+    return { lat:(loc.lat||HOME_LATLNG[0]), lng:(loc.lng||HOME_LATLNG[1]), place:loc.place||'' };
+  }
+  function fmtNearTime(sec){
+    if(sec==null || isNaN(sec)) return '';
+    var min=Math.max(1, Math.round(sec/60));
+    if(min<60) return min+' min';
+    return Math.floor(min/60)+' h '+(min%60)+' min';
+  }
+  function nearKindOf(cls, type, tags){
+    if(tags){
+      if(tags.amenity && NEAR_KIND[tags.amenity]) return NEAR_KIND[tags.amenity];
+      if(tags.atm==='yes') return 'ATM';
+    }
+    if(type && NEAR_KIND[type]) return NEAR_KIND[type];
+    if(cls==='amenity') return 'Place';
+    if(cls==='shop') return 'Shop';
+    if(cls==='tourism') return 'Stay';
+    if(cls==='leisure') return 'Leisure';
+    return 'Place';
+  }
+  /* Overpass has public mirrors; try them in order so one
+     unreachable host does not read as "no places". Each host
+     gets 20 s — a mirror that only queues would otherwise leave
+     the loading state up for minutes. Only when every mirror
+     fails or times out does the screen show its error state. */
+  var NEAR_OVERPASS=['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  function nearOverpass(q, idx){
+    var url=NEAR_OVERPASS[idx]+'?data='+encodeURIComponent(q);
+    var ctrl=(typeof AbortController!=='undefined')? new AbortController() : null;
+    var timer=ctrl? setTimeout(function(){ ctrl.abort(); }, 20000) : null;
+    return fetch(url, ctrl? { signal:ctrl.signal } : undefined).then(function(r){
+      if(timer) clearTimeout(timer);
+      if(!r.ok) throw new Error('overpass '+r.status);
+      return r.json();
+    }).catch(function(e){
+      if(timer) clearTimeout(timer);
+      if(idx+1<NEAR_OVERPASS.length) return nearOverpass(q, idx+1);
+      throw e;
+    });
+  }
   function haversineKm(lat1, lng1, lat2, lng2){
     var R=6371, dLat=(lat2-lat1)*Math.PI/180, dLng=(lng2-lng1)*Math.PI/180;
     var a=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLng/2)*Math.sin(dLng/2);
@@ -4734,9 +4822,13 @@ body.rail-labels .test-panel{ left:324px; }
   }
   function showNearby(){
     $('nearbyScreen').hidden=false;
+    var o=nearGpsOrigin();
+    if(nearOrigin && haversineKm(nearOrigin.lat, nearOrigin.lng, o.lat, o.lng)>0.5) nearCache={};
+    nearOrigin=o;
+    $('nearSub').textContent="Around your phone's GPS position"+(o.place? ' · '+o.place : '');
     renderNearChips();
-    renderNearList();
-    fetchNearby(nearCat);
+    renderNearLists();
+    if(!nearQuery) fetchNearby(nearCat);
   }
   function renderNearChips(){
     var html='';
@@ -4747,50 +4839,143 @@ body.rail-labels .test-panel{ left:324px; }
     Array.prototype.forEach.call($('nearChips').querySelectorAll('[data-near-cat]'), function(b){
       b.addEventListener('click', function(){
         nearCat=b.getAttribute('data-near-cat');
-        renderNearChips(); renderNearList(); fetchNearby(nearCat);
+        clearNearSearch();
+        renderNearChips(); renderNearLists(); fetchNearby(nearCat);
       });
     });
   }
   function nearRowHtml(p){
-    return '<button type="button" class="prow" data-near-idx="'+p._idx+'">'
+    var sv=isSaved(p);
+    var tHtml='';
+    if(p.driveSec!=null) tHtml+='<span class="p-small">'+(p.driveEst?'~':'')+fmtNearTime(p.driveSec)+' drive</span>';
+    if(p.walkSec!=null) tHtml+='<span class="p-small">'+(p.walkEst?'~':'')+fmtNearTime(p.walkSec)+' walk</span>';
+    if(!tHtml) tHtml='<span class="p-small">from GPS</span>';
+    return '<div class="prow near-row">'
+      +'<button type="button" class="near-main" data-near-go="'+p._idx+'" aria-label="Route to '+esc(p.name)+'">'
       +'<span class="p-ic" style="color:var(--grn-bright)">'+IC.pin+'</span>'
       +'<span class="p-txt"><span class="p-t">'+esc(p.name)+'</span>'
       +'<span class="p-s">'+esc(p.sub)+'</span></span>'
-      +'<span class="p-end"><span class="p-big">'+fmtDist(p.dist)+'</span><span class="p-small">from GPS</span></span></button>';
+      +'<span class="p-end"><span class="p-big">'+fmtDist(p.roadKm!=null? p.roadKm : p.dist)+'</span>'+tHtml+'</span></button>'
+      +'<button type="button" class="near-star'+(sv?' on':'')+'" data-near-star="'+p._idx+'" aria-pressed="'+sv+'" aria-label="'+(sv? 'Remove '+esc(p.name)+' from saved places' : 'Save '+esc(p.name))+'">'+(sv?'★':'☆')+'</button>'
+      +'</div>';
   }
-  var nearResults=[];
+  function bindNearRows(box, list){
+    Array.prototype.forEach.call(box.querySelectorAll('[data-near-go]'), function(b){
+      b.addEventListener('click', function(){
+        var p=list[parseInt(b.getAttribute('data-near-go'), 10)];
+        if(!p) return;
+        closeAllScreens(); markRail('home');
+        navRouteTo(p.lat, p.lng, p.name);
+      });
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('[data-near-star]'), function(b){
+      b.addEventListener('click', function(){
+        var p=list[parseInt(b.getAttribute('data-near-star'), 10)];
+        if(!p) return;
+        var nowSaved=toggleSaved(p);
+        toast(nowSaved? 'Saved: '+p.name : 'Removed from saved: '+p.name);
+        renderNearLists();
+      });
+    });
+  }
+  function renderNearLists(){ renderNearList(); renderNearSearch(); }
   function renderNearList(){
     var box=$('nearList');
     var cached=nearCache[nearCat];
     if(cached){
       nearResults=cached;
-      if(!cached.length){ box.innerHTML='<div class="fs-empty">No places of this kind within 3 km of the GPS position.</div>'; return; }
+      if(!cached.length){ box.innerHTML='<div class="fs-empty">No places of this kind within 4 km of the GPS position.</div>'; return; }
       box.innerHTML=cached.map(nearRowHtml).join('');
-      Array.prototype.forEach.call(box.querySelectorAll('[data-near-idx]'), function(b){
-        b.addEventListener('click', function(){
-          var p=nearResults[parseInt(b.getAttribute('data-near-idx'), 10)];
-          if(!p) return;
-          closeAllScreens(); markRail('home');
-          navRouteTo(p.lat, p.lng, p.name);
-        });
-      });
+      bindNearRows(box, cached);
+      return;
+    }
+    if(nearFailed){
+      box.innerHTML='<div class="fs-empty">Nearby places could not be loaded — the places service could not be reached. Check the connection and try again.</div>'
+        +'<button type="button" class="fchip" id="nearRetry">Retry</button>';
+      var rb=$('nearRetry');
+      if(rb) rb.addEventListener('click', function(){ nearFailed=false; fetchNearby(nearCat); });
       return;
     }
     box.innerHTML='<div class="fs-empty">'+(nearLoading? 'Looking for places near the GPS position…' : 'Places will load from OpenStreetMap.')+'</div>';
   }
-  function fetchNearby(cat){
-    if(nearCache[cat] || nearLoading) return;
-    if(typeof fetch!=='function'){ nearCache[cat]=[]; renderNearList(); return; }
-    var loc=PhoneBridge.getLocation();
-    var lat=(loc.lat||HOME_LATLNG[0]), lng=(loc.lng||HOME_LATLNG[1]);
-    var cq=NEAR_CATS.filter(function(c){ return c.id===cat; })[0] || NEAR_CATS[0];
-    nearLoading=true; renderNearList();
-    var q='[out:json][timeout:12];(node(around:3000,'+lat+','+lng+')'+cq.q+';way(around:3000,'+lat+','+lng+')'+cq.q+';);out center 40;';
-    fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q))
+  function renderNearSearch(){
+    var wrap=$('nearSearchWrap'), box=$('nearSearchList');
+    if(!nearQuery){ wrap.hidden=true; $('nearMainWrap').hidden=false; return; }
+    wrap.hidden=false; $('nearMainWrap').hidden=true;
+    $('nearSearchNote').textContent='for “'+nearQuery+'” · nearest first';
+    if(nearSearchState==='loading'){ box.innerHTML='<div class="fs-empty">Searching OpenStreetMap for “'+esc(nearQuery)+'”…</div>'; return; }
+    if(nearSearchState==='error'){
+      box.innerHTML='<div class="fs-empty">Place search could not be reached — check the connection and try again.</div>'
+        +'<button type="button" class="fchip" id="nearSearchRetry">Retry</button>';
+      var rb=$('nearSearchRetry');
+      if(rb) rb.addEventListener('click', function(){ nearDoSearch(nearQuery); });
+      return;
+    }
+    if(!nearSearchResults.length){ box.innerHTML='<div class="fs-empty">No place named “'+esc(nearQuery)+'” found near the GPS position.</div>'; return; }
+    box.innerHTML=nearSearchResults.map(nearRowHtml).join('');
+    bindNearRows(box, nearSearchResults);
+  }
+  /* Driving / walking times (and the road distance) for a whole
+     list in two OSRM table calls — one per profile, sources=0 is
+     the GPS fix. A destination OSRM cannot route to, or a failed
+     call, falls back to an estimate from the straight-line
+     distance (city speeds, with a detour factor) so a row never
+     sits without times once its place is known — and an
+     estimated time is marked with a ~ in the row, never passed
+     off as a routed time. */
+  function fetchNearTimes(list, origin, done){
+    if(typeof fetch!=='function' || !list.length){ done(); return; }
+    var coords=origin.lng+','+origin.lat+list.map(function(p){ return ';'+p.lng+','+p.lat; }).join('');
+    var pending=2;
+    function fin(){
+      list.forEach(function(p){
+        if(p.driveSec==null){ p.driveSec=Math.round(p.dist*1.35/28*3600); p.driveEst=true; }
+        if(p.walkSec==null){ p.walkSec=Math.round(p.dist*1.25/5*3600); p.walkEst=true; }
+      });
+      if(--pending<=0) done();
+    }
+    fetch('https://router.project-osrm.org/table/v1/driving/'+coords+'?sources=0&annotations=duration,distance')
       .then(function(r){ return r.json(); })
       .then(function(d){
+        if(d && d.durations && d.durations[0]){
+          list.forEach(function(p, i){
+            var dur=d.durations[0][i+1];
+            var dst=(d.distances && d.distances[0])? d.distances[0][i+1] : null;
+            if(dur!=null){ p.driveSec=dur; p.driveEst=false; }
+            if(dst!=null) p.roadKm=dst/1000;
+          });
+        }
+        fin();
+      }).catch(fin);
+    fetch('https://router.project-osrm.org/table/v1/foot/'+coords+'?sources=0&annotations=duration')
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if(d && d.durations && d.durations[0]){
+          list.forEach(function(p, i){
+            var dur=d.durations[0][i+1];
+            if(dur!=null){ p.walkSec=dur; p.walkEst=false; }
+          });
+        }
+        fin();
+      }).catch(fin);
+  }
+  function fetchNearby(cat){
+    if(nearCache[cat] || nearLoading) return;
+    if(typeof fetch!=='function'){ nearFailed=true; renderNearList(); return; }
+    var origin=nearGpsOrigin();
+    nearOrigin=origin;
+    var cq=NEAR_CATS.filter(function(c){ return c.id===cat; })[0] || NEAR_CATS[0];
+    nearLoading=true; nearFailed=false; renderNearList();
+    var parts=[];
+    cq.filters.forEach(function(f){
+      parts.push('node(around:'+NEAR_RADIUS+','+origin.lat+','+origin.lng+')'+f);
+      parts.push('way(around:'+NEAR_RADIUS+','+origin.lat+','+origin.lng+')'+f);
+    });
+    var q='[out:json][timeout:25];('+parts.join(';')+';);out center 80;';
+    nearOverpass(q, 0)
+      .then(function(d){
         nearLoading=false;
-        var out=[];
+        var out=[], seen={};
         (d.elements||[]).forEach(function(el){
           var t=el.tags||{};
           var name=t.name||t['name:en']||'';
@@ -4798,27 +4983,86 @@ body.rail-labels .test-panel{ left:324px; }
           var elat=el.lat!=null? el.lat : (el.center&&el.center.lat);
           var elng=el.lon!=null? el.lon : (el.center&&el.center.lon);
           if(elat==null || elng==null) return;
-          var kind={ fuel:'Fuel', cafe:'Café', restaurant:'Restaurant', fast_food:'Fast food', parking:'Parking', charging_station:'Charging' }[t.amenity]||'Place';
+          var key=name+'@'+elat.toFixed(4)+','+elng.toFixed(4);
+          if(seen[key]) return;
+          seen[key]=1;
+          var kind=nearKindOf(null, null, t);
           var sub=kind+((t['addr:street']||t['addr:housenumber'])? ' · '+[t['addr:housenumber'], t['addr:street']].filter(Boolean).join(' ') : '');
           if(t.opening_hours) sub+=' · '+t.opening_hours;
-          out.push({ name:name, sub:sub, lat:elat, lng:elng, dist:haversineKm(lat, lng, elat, elng) });
+          out.push({ name:name, sub:sub, kind:kind, lat:elat, lng:elng, dist:haversineKm(origin.lat, origin.lng, elat, elng) });
         });
         out.sort(function(a, b){ return a.dist-b.dist; });
-        out=out.slice(0, 12);
+        out=out.slice(0, NEAR_LIMIT);
         out.forEach(function(p, i){ p._idx=i; });
         nearCache[cat]=out;
         if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
+        if(!$('nearbyScreen').hidden && nearCat!==cat && !nearCache[nearCat]) fetchNearby(nearCat);
+        fetchNearTimes(out, origin, function(){
+          if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
+        });
       })
       .catch(function(){
-        nearLoading=false;
-        if(!$('nearbyScreen').hidden && nearCat===cat){
-          $('nearList').innerHTML='<div class="fs-empty">Nearby places could not be loaded — check the connection.</div>'
-            +'<button type="button" class="fchip" id="nearRetry">Retry</button>';
-          var rb=$('nearRetry');
-          if(rb) rb.addEventListener('click', function(){ fetchNearby(nearCat); });
-        }
+        nearLoading=false; nearFailed=true;
+        if(!$('nearbyScreen').hidden && nearCat===cat) renderNearList();
       });
   }
+  /* Name search: Nominatim, biased to a ~±0.25° box around the
+     GPS fix (a preference, not a hard bound), results past 40 km
+     dropped, nearest first. Same rows, same times, same star. */
+  function nearDoSearch(q){
+    nearSearchState='loading'; nearSearchResults=[]; renderNearSearch();
+    if(typeof fetch!=='function'){ nearSearchState='error'; renderNearSearch(); return; }
+    var origin=nearGpsOrigin();
+    var d=0.25;
+    var viewbox=(origin.lng-d)+','+(origin.lat+d)+','+(origin.lng+d)+','+(origin.lat-d);
+    fetch('https://nominatim.openstreetmap.org/search?format=json&limit=15&addressdetails=1&viewbox='+viewbox+'&q='+encodeURIComponent(q))
+      .then(function(r){ return r.json(); })
+      .then(function(results){
+        var out=[];
+        (results||[]).forEach(function(r){
+          var rlat=parseFloat(r.lat), rlng=parseFloat(r.lon);
+          if(isNaN(rlat) || isNaN(rlng)) return;
+          var dist=haversineKm(origin.lat, origin.lng, rlat, rlng);
+          if(dist>40) return;
+          var nm=String(r.display_name).split(',')[0];
+          var kind=nearKindOf(r.class, r.type, null);
+          var a=r.address||{};
+          var where=[a.road, a.suburb||a.neighbourhood||a.city_district||a.city||a.town].filter(Boolean).join(', ');
+          out.push({ name:nm, sub:kind+(where? ' · '+where : ''), kind:kind, lat:rlat, lng:rlng, dist:dist });
+        });
+        out.sort(function(a, b){ return a.dist-b.dist; });
+        out.forEach(function(p, i){ p._idx=i; });
+        nearSearchResults=out; nearSearchState='done';
+        if(nearQuery===q) renderNearSearch();
+        fetchNearTimes(out, origin, function(){ if(nearQuery===q) renderNearSearch(); });
+      })
+      .catch(function(){
+        nearSearchState='error';
+        if(nearQuery===q) renderNearSearch();
+      });
+  }
+  function clearNearSearch(){
+    if(nearSearchTimer){ clearTimeout(nearSearchTimer); nearSearchTimer=null; }
+    nearQuery=''; nearSearchResults=[]; nearSearchState='idle';
+    $('nearSearch').value=''; $('nearSearchClear').hidden=true;
+    renderNearSearch();
+  }
+  $('nearSearchIcon').innerHTML=IC.search;
+  $('nearSearch').addEventListener('input', function(){
+    var q=$('nearSearch').value.replace(/^\s+|\s+$/g,'');
+    $('nearSearchClear').hidden=!q;
+    if(nearSearchTimer){ clearTimeout(nearSearchTimer); nearSearchTimer=null; }
+    if(!q){ nearQuery=''; nearSearchResults=[]; nearSearchState='idle'; renderNearSearch(); return; }
+    nearSearchTimer=setTimeout(function(){
+      nearSearchTimer=null;
+      nearQuery=q;
+      nearDoSearch(q);
+    }, 450);
+  });
+  $('nearSearchClear').addEventListener('click', function(){
+    clearNearSearch();
+    $('nearSearch').focus();
+  });
 
   /* ---------- Stream player (Radio & Podcasts) ----------
      Stations and episodes carry a real stream url (bridge
@@ -5846,6 +6090,18 @@ body.rail-labels .test-panel{ left:324px; }
     notifCount:function(){ return PhoneBridge.getNotifications().length; },
     eventCount:function(){ return PhoneBridge.getEvents().length; },
     nearCount:function(){ return nearResults.length; },
+    nearList:function(){ return nearResults.map(function(p){ return { name:p.name, kind:p.kind, dist:Math.round(p.dist*1000), drive:p.driveSec, walk:p.walkSec, driveEst:!!p.driveEst, walkEst:!!p.walkEst, saved:isSaved(p) }; }); },
+    nearCatNow:function(){ return nearCat; },
+    nearFailed:function(){ return nearFailed; },
+    tapNearCat:function(c){ var b=document.querySelector('#nearChips [data-near-cat="'+c+'"]'); if(b){ b.click(); return true; } return false; },
+    tapNear:function(i){ var b=$('nearList').querySelector('[data-near-go="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    tapNearStar:function(i){ var b=$('nearList').querySelector('[data-near-star="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    nearSetSearch:function(q){ var el=$('nearSearch'); el.value=q; el.dispatchEvent(new Event('input')); },
+    nearSearchState:function(){ return nearSearchState; },
+    nearSearchLen:function(){ return nearSearchResults.length; },
+    nearSearchList:function(){ return nearSearchResults.map(function(p){ return { name:p.name, kind:p.kind, dist:Math.round(p.dist*1000), drive:p.driveSec, walk:p.walkSec, saved:isSaved(p) }; }); },
+    tapNearSearch:function(i){ var b=$('nearSearchList').querySelector('[data-near-go="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    tapNearSearchStar:function(i){ var b=$('nearSearchList').querySelector('[data-near-star="'+i+'"]'); if(b){ b.click(); return true; } return false; },
     voiceSay:voiceCommand,
     prefs:function(){ return JSON.parse(JSON.stringify(prefs)); },
     testPtr:function(phase, id, x, y){ if(phase==='down') handlePtrDown(id, x, y); else if(phase==='move') handlePtrMove(id, x, y); else if(phase==='up') handlePtrUp(id); },

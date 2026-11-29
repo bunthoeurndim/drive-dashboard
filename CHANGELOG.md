@@ -596,3 +596,22 @@
 - Test: source-verified (node --check, all 15 new element IDs
   exist, single definitions); live phone behaviour on Naomi's
   phone is the final check.
+
+## 2026-11-29 — v0.7.8 (Nearby Places full)
+
+- Nearby Places now fetches live OpenStreetMap places around the
+  phone GPS (Overpass with two fallback mirrors, 20 s per host),
+  categories All / Food / Fuel / Parking / Pharmacy / ATM /
+  Coffee, nearest first within 4 km.
+- Rows show name, category, distance, driving + walking times
+  (OSRM; estimated times marked with ~ when OSRM is unreachable).
+- Search box searches places by name via Nominatim, biased to
+  the GPS area. Tap a place routes to it on Home (route line,
+  maneuver card, ETA); star saves it into saved places.
+- Honest empty state with Retry when the places service cannot
+  be reached — never fake rows. Per-category cache refreshes
+  when GPS moves > ~500 m.
+- Test: source-verified (node --check); OSRM table + Overpass
+  mirror verified live from the VM for Phnom Penh; live rows on
+  Naomi's phone are the final check (sandbox blocks the places
+  hosts).
