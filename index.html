@@ -870,6 +870,23 @@ body.rail-labels .fs-inner{ padding-left:330px; }
 .rb-vol{ width:300px; flex:none; padding:0; }
 .rb-prog{ width:100%; }
 
+/* Radio directory (Radio Browser): a search box fixed above the
+   scrolling lists, then headed sections — Cambodia (live from the
+   directory), Featured (the curated bridge stations) and, while a
+   query is typed, Search results in place of both. */
+.rb-search{ flex:none; display:flex; align-items:center; gap:16px; margin-bottom:24px;
+  background:var(--card); border:1px solid var(--line-soft); border-radius:16px; padding:16px 22px; }
+.rb-search .rs-ic{ flex:none; display:flex; color:var(--mut); }
+.rb-search input{ flex:1; min-width:0; border:none; background:none; font:inherit;
+  font-size:24px; font-weight:600; color:#fff; outline:none; }
+.rb-search input::placeholder{ color:var(--dim); }
+.rb-search-clear{ flex:none; padding:10px 18px; border-radius:999px; border:1.5px solid var(--line);
+  font-size:18px; font-weight:800; color:#fff; background:rgba(255,255,255,.04); }
+.rb-search-clear[hidden]{ display:none; }
+.list-head{ font-size:25px; font-weight:800; margin:28px 0 14px; display:flex; align-items:baseline; gap:16px; }
+.list-head:first-child{ margin-top:2px; }
+.list-head .lh-note{ font-size:19px; font-weight:600; color:var(--mut); }
+
 /* Media screen banner shown while a stream owns the sound: the
    Media screen itself stays the phone music's screen, and this
    strip names the OTHER source and hands over to its screen. */
@@ -1450,9 +1467,13 @@ body.rail-labels .test-panel{ left:324px; }
         </div>
       </section>
 
-      <!-- Radio & Podcasts screen: stations and episodes from the
-           phone (bridge getStations extension), each with a real
-           stream url. Tapping one plays it in the dashboard's own
+      <!-- Radio & Podcasts screen: three headed lists — Cambodia
+           stations live from the Radio Browser directory (open,
+           keyless API, fetched client-side with mirror fallback
+           and a saved-list cache), the Featured stations/episodes
+           from the phone (bridge getStations extension), and
+           Search results while a query is typed. Every entry has
+           a real stream url. Tapping one plays it in the dashboard's own
            stream player (real sound) and the player bar below —
            radio's OWN play screen — shows and controls it. Radio
            never borrows the Media screen: that screen belongs to
@@ -1503,7 +1524,23 @@ body.rail-labels .test-panel{ left:324px; }
               </span>
             </div>
           </div>
-          <div class="fs-scroll"><div class="prow-list" id="radioList"></div></div>
+          <div class="rb-search">
+            <span class="rs-ic" id="rbSearchIcon"></span>
+            <input type="text" id="rbSearch" placeholder="Search stations — a name, a city, jazz…" aria-label="Search radio stations" autocomplete="off">
+            <button type="button" class="rb-search-clear" id="rbSearchClear" hidden>Clear</button>
+          </div>
+          <div class="fs-scroll">
+            <div id="rbSearchWrap" hidden>
+              <div class="list-head">Search results <span class="lh-note" id="rbSearchNote"></span></div>
+              <div class="prow-list" id="rbSearchList"></div>
+            </div>
+            <div id="rbMainWrap">
+              <div class="list-head">Cambodia <span class="lh-note" id="rbKhNote"></span></div>
+              <div class="prow-list" id="rbKhList"></div>
+              <div class="list-head">Featured</div>
+              <div class="prow-list" id="radioList"></div>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -4397,6 +4434,11 @@ body.rail-labels .test-panel{ left:324px; }
           it instead of silently presenting the phone's paused
           track as if it were the thing playing. */
   var streamAudio=null, streamSt=null, streamIdx=-1, streamStartAt=0;
+  /* streamList: the list the loaded stream was started from
+     (Featured, Cambodia or Search results). Next/Prev step
+     within THIS list only — the audio-focus rule that the lists
+     never mix applies inside the stream player too. */
+  var streamList=null;
   /* streamPending: a stream is loaded but has not produced sound
      yet (connecting / buffering). Live streams can take seconds
      to start; without this state a tap looked like nothing
@@ -4450,11 +4492,13 @@ body.rail-labels .test-panel{ left:324px; }
       streamAudio.removeAttribute('src');
       try{ streamAudio.load(); }catch(e){}
     }
-    streamSt=null; streamIdx=-1; streamPending=false;
+    streamSt=null; streamIdx=-1; streamPending=false; streamList=null;
   }
   function playStream(i){
-    var list=PhoneBridge.getStations();
-    var s=list[i];
+    return playStreamFrom(PhoneBridge.getStations(), i);
+  }
+  function playStreamFrom(list, i){
+    var s=list && list[i];
     if(!s || !s.url) return false;
     var a=ensureStreamAudio();
     /* Audio focus: if the phone is playing its own media, pause
@@ -4464,7 +4508,7 @@ body.rail-labels .test-panel{ left:324px; }
        playback for the phone taking the session back.) */
     var bm=PhoneBridge.getMedia();
     if(bm && bm.isPlaying && bm.app!=='Radio & Podcasts') PhoneBridge.mediaPlayPause();
-    streamSt=s; streamIdx=i; streamStartAt=Date.now(); streamPending=true;
+    streamSt=s; streamIdx=i; streamList=list; streamStartAt=Date.now(); streamPending=true;
     if(a.getAttribute('src')!==s.url) a.src=s.url;
     var p=a.play();
     if(p && p.catch) p.catch(function(){
@@ -4494,9 +4538,13 @@ body.rail-labels .test-panel{ left:324px; }
        itself (its url, then its title) rather than trusting
        streamIdx alone: if that bookkeeping ever drifted, the
        step must still land on the neighbouring station.
-       playStream loads the item's stream url into the shared
-       audio element and sets it playing. */
-    var list=PhoneBridge.getStations();
+       playStreamFrom loads the item's stream url into the
+       shared audio element and sets it playing. The list
+       stepped through is the one the current stream was
+       started from (streamList) — Featured, Cambodia and
+       Search results never mix, exactly as the stream list
+       never mixes with the phone's queue. */
+    var list=streamList||PhoneBridge.getStations();
     if(!list.length || !streamSt) return;
     var cur=-1, i;
     for(i=0;i<list.length;i++){
@@ -4510,7 +4558,7 @@ body.rail-labels .test-panel{ left:324px; }
     var n=cur;
     for(var k=0;k<list.length;k++){
       n=(n+dir+list.length)%list.length;
-      if(list[n] && list[n].url){ playStream(n); return; }
+      if(list[n] && list[n].url){ playStreamFrom(list, n); return; }
     }
   }
   /* Seek within the loaded episode (podcasts only — a live
@@ -4573,19 +4621,27 @@ body.rail-labels .test-panel{ left:324px; }
     $('radioScreen').hidden=false;
     renderStations();
     renderRadioBar();
+    /* The Cambodia directory loads when the screen opens; a
+       failed load is retried on the next open (the saved list,
+       if any, is what the driver sees meanwhile). */
+    if(rbKhState==='idle'||rbKhState==='error'||rbKhState==='cached') loadKhStations();
+    else renderKhStations();
   }
   function streamIsLoaded(s){
     if(!streamSt || !s) return false;
     if(s.url && streamSt.url) return s.url===streamSt.url;
     return s.title===streamSt.title;
   }
-  function renderStations(){
-    var list=PhoneBridge.getStations();
-    var box=$('radioList');
-    if(!list.length){
-      box.innerHTML='<div class="fs-empty">The phone is not offering any stations or podcasts in this test.</div>';
-      return;
-    }
+  /* One row builder + binder for all three radio lists
+     (Featured, Cambodia, Search results) so every list shows
+     the same Playing / Paused / Connecting… state for the
+     loaded stream and every row plays the same way: a row
+     with a stream url plays it in the shared audio element
+     under the same audio-focus rules (playStreamFrom);
+     tapping the loaded row pauses/resumes it. Only Featured
+     rows can lack a url — those fall back to asking the phone
+     to play them (bridge playStation). */
+  function stationRowsHtml(list, attr){
     var a=streamAudio;
     var streamPlaying=!!(a && !a.paused && !a.ended);
     var html='';
@@ -4594,7 +4650,7 @@ body.rail-labels .test-panel{ left:324px; }
       var loaded=streamIsLoaded(s);
       var state=live? 'Live' : 'Podcast';
       if(loaded) state=streamPending? 'Connecting…' : (streamPlaying? 'Playing' : 'Paused');
-      html+='<button type="button" class="prow'+(loaded?' on':'')+'" data-station="'+i+'">'
+      html+='<button type="button" class="prow'+(loaded?' on':'')+'" data-'+attr+'="'+i+'">'
         +'<span class="p-ic" style="color:'+(live? 'var(--grn-bright)' : '#fff')+'">'+IC.radio+'</span>'
         +'<span class="p-txt"><span class="p-t">'+esc(s.title||'Station')+'</span>'
         +'<span class="p-s">'+esc(s.sub||'')+'</span></span>'
@@ -4603,17 +4659,19 @@ body.rail-labels .test-panel{ left:324px; }
         +(!live && s.durationSec? '<span class="p-small">'+fmt(s.durationSec)+'</span>' : '')
         +'</span></button>';
     });
-    box.innerHTML=html;
-    Array.prototype.forEach.call(box.querySelectorAll('[data-station]'), function(b){
+    return html;
+  }
+  function bindStationRows(box, attr, list, bridgeFallback){
+    Array.prototype.forEach.call(box.querySelectorAll('[data-'+attr+']'), function(b){
       b.addEventListener('click', function(){
-        var i=parseInt(b.getAttribute('data-station'), 10);
+        var i=parseInt(b.getAttribute('data-'+attr), 10);
         var s=list[i];
         if(s && s.url){
           if(streamIsLoaded(s)){ streamToggle(); return; }
-          playStream(i);
+          playStreamFrom(list, i);
           return;
         }
-        if(PhoneBridge.playStation(i)){
+        if(bridgeFallback && PhoneBridge.playStation(i)){
           queueSig='';
           setTimeout(function(){ closeAllScreens(); showMedia(); markRail('media'); }, 150);
         } else {
@@ -4622,6 +4680,234 @@ body.rail-labels .test-panel{ left:324px; }
       });
     });
   }
+  function renderStations(){
+    var list=PhoneBridge.getStations();
+    var box=$('radioList');
+    if(!list.length){
+      box.innerHTML='<div class="fs-empty">The phone is not offering any stations or podcasts in this test.</div>';
+    } else {
+      box.innerHTML=stationRowsHtml(list, 'station');
+      bindStationRows(box, 'station', list, true);
+    }
+    /* The directory lists ride the same refresh so their rows
+       show the loaded stream's state too. */
+    renderKhStations();
+    renderSearchResults();
+  }
+
+  /* ---------- Radio Browser directory (Cambodia + search) ----------
+     radio-browser.info is a free, open, keyless station
+     directory with a CORS-open JSON API — no backend needed.
+     Hosts are community mirrors: the working host is DISCOVERED
+     from all.api.radio-browser.info/json/servers on each load
+     (never hardcoded), with at1 / nl1 / de1 tried as fallbacks,
+     and the host that answered is remembered for the search
+     calls that follow. Stations play from their url_resolved
+     in the same shared audio element under the same
+     audio-focus rules as Featured. HTTPS streams are listed
+     first (an HTTPS page cannot play an HTTP stream at all).
+     The last good Cambodia list is cached in localStorage; if
+     the directory is unreachable the screen falls back to that
+     saved list and says so, instead of going empty. Bayon
+     Radio is NOT in Radio Browser — no entry is invented for
+     it; if it ever appears in the directory it will show up
+     here on its own. */
+  var RB_CACHE_KEY='nightmap.radiobrowser.kh.v1';
+  var khList=[], rbKhState='idle'; /* idle | loading | ok | cached | error */
+  var rbBase=null, rbBases=null;
+  var rbSearchList=[], rbSearchScope='', rbSearchState='idle'; /* idle | loading | ok | error */
+  var rbSearchTimer=null, rbSearchToken=0;
+  function rbFetchJson(url, timeoutMs){
+    return new Promise(function(resolve, reject){
+      var ctrl=('AbortController' in window)? new AbortController() : null;
+      var timer=ctrl? setTimeout(function(){ try{ ctrl.abort(); }catch(e){} }, timeoutMs||7000) : null;
+      fetch(url, ctrl? { signal:ctrl.signal } : {}).then(function(r){
+        if(timer) clearTimeout(timer);
+        if(!r.ok) throw new Error('HTTP '+r.status);
+        return r.json();
+      }).then(resolve, reject);
+    });
+  }
+  function rbDiscover(){
+    return rbFetchJson('https://all.api.radio-browser.info/json/servers', 6000).then(function(arr){
+      if(Array.isArray(arr)){
+        var hosts=[];
+        arr.forEach(function(s){ if(s && s.name) hosts.push('https://'+s.name); });
+        /* Shuffle so the load spreads across the mirrors. */
+        hosts.sort(function(){ return Math.random()-0.5; });
+        if(hosts.length) rbBases=hosts;
+      }
+    }).catch(function(){});
+  }
+  function rbCandidateBases(){
+    var list=[];
+    function add(b){ if(b && list.indexOf(b)<0) list.push(b); }
+    add(rbBase);
+    if(rbBases) rbBases.forEach(add);
+    add('https://at1.api.radio-browser.info');
+    add('https://nl1.api.radio-browser.info');
+    add('https://de1.api.radio-browser.info');
+    return list;
+  }
+  function rbGet(path){
+    var chain=Promise.reject(new Error('start'));
+    rbCandidateBases().forEach(function(b){
+      chain=chain.catch(function(){
+        return rbFetchJson(b+path, 7000).then(function(j){ rbBase=b; return j; });
+      });
+    });
+    return chain;
+  }
+  function rbMapStation(st){
+    if(!st || !st.name || !st.url_resolved) return null;
+    var bits=[];
+    if(st.state) bits.push(st.state);
+    else if(st.country) bits.push(st.country);
+    var lang=String(st.language||'').split(',')[0].trim();
+    if(lang) bits.push(lang.charAt(0).toUpperCase()+lang.slice(1));
+    if(st.codec) bits.push(st.codec);
+    if(st.bitrate) bits.push(st.bitrate+' kbps');
+    return { title:st.name, sub:bits.join(' · ')||'Radio Browser', live:true, durationSec:0, url:st.url_resolved };
+  }
+  function rbCleanList(arr){
+    var seen={}, out=[];
+    (arr||[]).forEach(function(st){
+      var s=rbMapStation(st);
+      if(s && !seen[s.url]){ seen[s.url]=1; out.push(s); }
+    });
+    /* HTTPS streams first (stable — the directory's votes
+       order is kept within each group). */
+    return out.filter(function(s){ return s.url.indexOf('https://')===0; })
+      .concat(out.filter(function(s){ return s.url.indexOf('https://')!==0; }));
+  }
+  function rbReadCache(){
+    try{
+      var raw=localStorage.getItem(RB_CACHE_KEY);
+      if(!raw) return null;
+      var data=JSON.parse(raw);
+      if(data && Array.isArray(data.stations) && data.stations.length) return data.stations;
+    }catch(e){}
+    return null;
+  }
+  function loadKhStations(){
+    if(rbKhState==='loading') return;
+    rbKhState='loading';
+    renderKhStations();
+    rbDiscover().then(function(){
+      return rbGet('/json/stations/bycountrycodeexact/KH?hidebroken=true&order=votes&reverse=true&limit=20');
+    }).then(function(arr){
+      var mapped=rbCleanList(arr);
+      if(mapped.length){
+        khList=mapped;
+        rbKhState='ok';
+        try{ localStorage.setItem(RB_CACHE_KEY, JSON.stringify({ at:Date.now(), stations:mapped })); }catch(e){}
+      } else {
+        khList=[];
+        rbKhState='ok';
+      }
+      renderKhStations();
+    }).catch(function(){
+      var cached=rbReadCache();
+      if(cached){ khList=cached; rbKhState='cached'; }
+      else { khList=[]; rbKhState='error'; }
+      renderKhStations();
+    });
+  }
+  function renderKhStations(){
+    var box=$('rbKhList'); if(!box) return;
+    var note=$('rbKhNote');
+    if(rbKhState==='loading'){
+      note.textContent='Loading…';
+      box.innerHTML=khList.length? stationRowsHtml(khList, 'kh')
+        : '<div class="fs-empty">Loading Cambodia stations from Radio Browser…</div>';
+    } else if(rbKhState==='ok'){
+      note.textContent=khList.length? khList.length+' stations · Radio Browser' : '';
+      box.innerHTML=khList.length? stationRowsHtml(khList, 'kh')
+        : '<div class="fs-empty">No Cambodia stations in the directory right now.</div>';
+    } else if(rbKhState==='cached'){
+      note.textContent='Directory unavailable — showing saved stations';
+      box.innerHTML=stationRowsHtml(khList, 'kh');
+    } else if(rbKhState==='error'){
+      note.textContent='';
+      box.innerHTML='<div class="fs-empty">The Cambodia directory is unavailable right now — Featured stations below still work.</div>';
+    } else {
+      note.textContent='';
+      box.innerHTML='<div class="fs-empty">Loading Cambodia stations from Radio Browser…</div>';
+    }
+    if(khList.length) bindStationRows(box, 'kh', khList, false);
+  }
+  /* Search: debounced. Cambodia is searched first; only when
+     nothing in Cambodia matches does the same query run
+     against the whole directory, and the heading says which.
+     A token guards against a slow earlier query overwriting a
+     newer one's results. */
+  function rbSearchQuery(path){
+    return rbGet(path).then(function(arr){ return rbCleanList(arr); });
+  }
+  function runRbSearch(q){
+    var token=++rbSearchToken;
+    var enc=encodeURIComponent(q);
+    rbSearchQuery('/json/stations/search?name='+enc+'&countrycode=KH&hidebroken=true&order=votes&reverse=true&limit=20')
+    .then(function(kh){
+      if(kh.length) return { list:kh, scope:'Cambodia' };
+      return rbSearchQuery('/json/stations/search?name='+enc+'&hidebroken=true&order=votes&reverse=true&limit=20')
+        .then(function(gl){ return { list:gl, scope:'Worldwide' }; });
+    })
+    .then(function(res){
+      if(token!==rbSearchToken) return;
+      rbSearchList=res.list; rbSearchScope=res.scope; rbSearchState='ok';
+      renderSearchResults();
+    })
+    .catch(function(){
+      if(token!==rbSearchToken) return;
+      rbSearchList=[]; rbSearchState='error';
+      renderSearchResults();
+    });
+  }
+  function onRbSearchInput(){
+    var q=$('rbSearch').value.trim();
+    $('rbSearchClear').hidden=!q;
+    if(rbSearchTimer){ clearTimeout(rbSearchTimer); rbSearchTimer=null; }
+    if(q.length<2){
+      rbSearchToken++;
+      rbSearchState='idle'; rbSearchList=[]; rbSearchScope='';
+      renderSearchResults();
+      return;
+    }
+    rbSearchState='loading';
+    renderSearchResults();
+    rbSearchTimer=setTimeout(function(){ runRbSearch(q); }, 350);
+  }
+  function renderSearchResults(){
+    var wrap=$('rbSearchWrap'); if(!wrap) return;
+    var input=$('rbSearch');
+    var active=!!(input && input.value.trim().length>=2);
+    wrap.hidden=!active;
+    $('rbMainWrap').hidden=active;
+    if(!active) return;
+    var box=$('rbSearchList'), note=$('rbSearchNote');
+    if(rbSearchState==='loading'){
+      note.textContent='Searching Radio Browser…';
+      box.innerHTML='<div class="fs-empty">Searching…</div>';
+    } else if(rbSearchState==='error'){
+      note.textContent='';
+      box.innerHTML='<div class="fs-empty">Search is unavailable — the radio directory can\'t be reached right now.</div>';
+    } else if(rbSearchState==='ok'){
+      note.textContent=rbSearchList.length? rbSearchScope+' · Radio Browser' : '';
+      box.innerHTML=rbSearchList.length? stationRowsHtml(rbSearchList, 'search')
+        : '<div class="fs-empty">No stations match that search.</div>';
+      if(rbSearchList.length) bindStationRows(box, 'search', rbSearchList, false);
+    } else {
+      note.textContent='';
+      box.innerHTML='';
+    }
+  }
+  $('rbSearchIcon').innerHTML=IC.search;
+  $('rbSearch').addEventListener('input', onRbSearchInput);
+  $('rbSearchClear').addEventListener('click', function(){
+    $('rbSearch').value='';
+    onRbSearchInput();
+  });
   /* Radio player bar transport: stream-only controls (rule 5). */
   $('rbIcon').innerHTML=IC.radio;
   $('rbVolIcon').innerHTML=IC.vol;
@@ -4903,6 +5189,18 @@ body.rail-labels .test-panel{ left:324px; }
     appsOpen:appsOpen, appsCurrent:function(){ return appsCurrent; },
     stationsLen:function(){ return PhoneBridge.getStations().length; },
     tapStation:function(i){ var b=$('radioList').querySelector('[data-station="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    khLen:function(){ return khList.length; },
+    khState:function(){ return rbKhState; },
+    khNote:function(){ var n=$('rbKhNote'); return n? n.textContent : ''; },
+    khStations:function(){ return khList.map(function(s){ return { title:s.title, sub:s.sub, url:s.url }; }); },
+    tapKh:function(i){ var b=$('rbKhList').querySelector('[data-kh="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    reloadKh:loadKhStations,
+    setSearch:function(q){ var el=$('rbSearch'); el.value=q; el.dispatchEvent(new Event('input')); },
+    searchState:function(){ return rbSearchState; },
+    searchLen:function(){ return rbSearchList.length; },
+    searchScope:function(){ return rbSearchScope; },
+    searchVisible:function(){ return !$('rbSearchWrap').hidden; },
+    tapSearch:function(i){ var b=$('rbSearchList').querySelector('[data-search="'+i+'"]'); if(b){ b.click(); return true; } return false; },
     streamState:function(){ if(!streamSt) return null; var a=streamAudio; return { title:streamSt.title, live:!!streamSt.live, playing: !!(a && !a.paused && !a.ended), pos: a? Math.floor(a.currentTime||0):0, dur: (a && isFinite(a.duration))? Math.floor(a.duration):0, vol: a? Math.round(a.volume*100):null, src: a? (a.getAttribute('src')||''):'' }; },
     radioBarState:function(){ var bar=$('radioBar'); return { visible: !!bar && !bar.hidden, title: streamSt? streamSt.title : null, pending: streamPending, badge: $('rbBadge').textContent }; },
     tapRadioCtl:function(which){ var b=$(which==='play'? 'rbPlay' : which==='prev'? 'rbPrev' : which==='next'? 'rbNext' : 'rbStop'); if(b){ b.click(); return true; } return false; },

@@ -484,3 +484,29 @@
 - Test: 37/37 + 8/8 harness assertions pass. Honest limit: audible
   playback itself can't be exercised in the sandbox — streams verified
   at HTTP level; Naomi's phone is the final sound check.
+
+## 2026-11-29 — v0.7.2 (Radio Browser directory added)
+
+- Radio Browser (radio-browser.info) is now integrated into the Radio &
+  Podcasts screen. On opening the screen it discovers a mirror via
+  all.api.radio-browser.info/json/servers (falling back to at1/nl1/de1,
+  never one hardcoded host), fetches the Cambodia Top-20 by votes, and
+  renders it as a "Cambodia" section — HTTPS streams first, broken/
+  duplicate entries dropped — above the existing curated stations, now
+  headed "Featured".
+- A search box (debounced) searches Cambodia first and falls back to
+  the worldwide directory only when nothing in Cambodia matches, with
+  the heading naming the scope. Directory and search stations play
+  their url_resolved in the same shared audio element under the same
+  audio-focus rules, and Next/Prev step within whichever list the
+  current stream came from.
+- The last good Cambodia list is cached in localStorage: if the
+  directory is unreachable the saved list shows with a "Directory
+  unavailable — showing saved stations" note (and an honest
+  unavailable message when there is no cache), while Featured keeps
+  working. No Bayon entry was invented — it isn't in Radio Browser.
+- Test: 34-assertion jsdom harness (stubbed fetch + media) passes;
+  KH endpoint also confirmed live with curl. Audible playback itself
+  still can't be exercised in the sandbox — streams play through the
+  same shared audio element and focus rules already proven for
+  Featured stations.
