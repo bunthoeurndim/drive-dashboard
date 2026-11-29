@@ -561,9 +561,11 @@ body.rail-labels .gnav-top{ left:324px; }
   background:rgba(23,24,28,.92); border:1px solid var(--line); border-radius:999px;
   padding:12px 22px; font-size:18px; font-weight:700; color:var(--mut); white-space:nowrap;
   pointer-events:none; }
-/* Bottom stack: the "Your location" pill floats just above the
-   Directions sheet, exactly like the screenshot; with the sheet
-   closed, a Directions button sits at the bottom-right instead. */
+/* Bottom stack: the "Your location" pill is always visible, so
+   the map can be re-centred on the phone's GPS at any time; with
+   the Directions sheet open it floats just above the sheet,
+   exactly like the screenshot, and with the sheet closed a
+   Directions button sits at the bottom-right beside it. */
 .gnav-bottom{ position:absolute; left:160px; right:26px; bottom:26px; z-index:4;
   display:flex; flex-direction:column; align-items:flex-end; gap:14px; }
 body.rail-labels .gnav-bottom{ left:324px; }
@@ -1243,7 +1245,7 @@ body.rail-labels .test-panel{ left:324px; }
           <button class="gp-x" id="gnavPlaceX" type="button" aria-label="Dismiss place">✕</button>
         </div>
         <div class="gnav-bottom">
-          <button class="gnav-loc" id="gnavLoc" type="button" hidden>
+          <button class="gnav-loc" id="gnavLoc" type="button">
             <span id="gnavLocTxt">Your location</span><span class="g-loc-ic" id="gnavLocIc"></span>
           </button>
           <button class="gnav-dirbtn" id="gnavDirBtn" type="button"><span id="gnavDirIc"></span>Directions</button>
@@ -2542,21 +2544,20 @@ body.rail-labels .test-panel{ left:324px; }
     document.body.classList.remove('gnav-open');
     gnavStatus(null);
   }
-  /* The bottom stack shows exactly one state: the Directions
-     sheet (with the "Your location" pill floating above it), or
-     the Directions button. The searched place's pin and the
-     routes are Google's own, drawn by the embed; the sheet —
-     or the place card at the frame's top-left — is how
+  /* The bottom stack: the "Your location" pill is always
+     visible — tapping it re-centres Google's map on the phone's
+     GPS at any time, sheet open or not — while the Directions
+     button swaps for the sheet itself. The searched place's pin
+     and the routes are Google's own, drawn by the embed; the
+     sheet — or the place card at the frame's top-left — is how
      directions are asked for, the embed's own Directions
      button being a new-tab link the sandbox leaves dead. */
   function gnavRefreshBottom(){
     var sheetOpen=!$('gnavSheet').hidden;
-    $('gnavLoc').hidden=!sheetOpen;
+    $('gnavLoc').hidden=false;
     $('gnavDirBtn').hidden=sheetOpen;
-    if(sheetOpen){
-      var loc=PhoneBridge.getLocation();
-      $('gnavLocTxt').textContent='Your location'+(loc.place? ' · '+loc.place : '');
-    }
+    var loc=PhoneBridge.getLocation();
+    $('gnavLocTxt').textContent='Your location'+(loc.place? ' · '+loc.place : '');
   }
   function gnavSheet(open){
     $('gnavSheet').hidden=!open;
@@ -3558,9 +3559,9 @@ body.rail-labels .test-panel{ left:324px; }
     return v || '#2fbf9a';
   }
   function syncRouteColor(){
+    /* Only the route line follows the app colour; the GPS dot
+       stays Google blue (see updateLocMarker). */
     if(routeMainLine){ try { routeMainLine.setStyle({ color:accentColor() }); } catch(e){} }
-    if(locMarker){ try { locMarker.setStyle({ fillColor:accentColor() }); } catch(e){} }
-    if(locHalo){ try { locHalo.setStyle({ fillColor:accentColor() }); } catch(e){} }
   }
   /* Basemap modes: Road (dark streets + labels), Satellite (imagery
      only), Both (imagery + road overlay + registered-place labels —
@@ -3595,16 +3596,22 @@ body.rail-labels .test-panel{ left:324px; }
     var loc=PhoneBridge.getLocation();
     return (loc.lat && loc.lng) ? [loc.lat, loc.lng] : HOME_LATLNG;
   }
+  /* The GPS dot is Google's blue dot, not the app accent:
+     #4285F4 fill, white ring, light-blue halo. Its position is
+     the phone's GPS fix via the bridge, refreshed on the poll
+     below so it follows the phone as it moves. */
+  var GPS_BLUE='#4285F4';
   function updateLocMarker(){
     if(!map || !locGroup) return;
-    var ll=currentLatLng(), c=accentColor();
+    var ll=currentLatLng();
     if(!locMarker){
-      locHalo=L.circleMarker(ll, { radius:17, stroke:false, fillColor:c, fillOpacity:.22 }).addTo(locGroup);
-      locMarker=L.circleMarker(ll, { radius:8, color:'#ffffff', weight:3, fillColor:c, fillOpacity:1 }).addTo(locGroup);
+      locHalo=L.circleMarker(ll, { radius:20, stroke:false, fillColor:GPS_BLUE, fillOpacity:.22 }).addTo(locGroup);
+      locMarker=L.circleMarker(ll, { radius:9, color:'#ffffff', weight:3, fillColor:GPS_BLUE, fillOpacity:1 }).addTo(locGroup);
     } else {
       locMarker.setLatLng(ll); locHalo.setLatLng(ll);
     }
   }
+  setInterval(function(){ updateLocMarker(); }, 3000);
   function centerOnLocation(){
     if(!map) return;
     updateLocMarker();

@@ -555,3 +555,18 @@
   restored. Menu-order drag and actual stream playback/resume were
   not live-driven in the sandbox (no drag action; stream hosts
   blocked there), so those rest on source review.
+
+## 2026-11-29 — v0.7.5 (GNav centre pill + Google blue dot)
+
+- GNav: the "Your location" pill is now always visible at the
+  bottom of the GNav screen (previously it only appeared while the
+  Directions sheet was open), so the map can be re-centred on the
+  phone's GPS at any time — tapping it works exactly as before.
+- Home map: the GPS dot is now Google's blue dot (#4285F4 fill,
+  white ring, light-blue halo) instead of following the app accent
+  colour, and it re-reads the phone's GPS every few seconds so it
+  follows the phone as it moves, like Google Maps.
+- Test: source-verified; no other code hides the pill, and the dot
+  no longer recolours when the app accent changes (the route line
+  still follows the accent). Live GPS movement on the phone is the
+  final check.
