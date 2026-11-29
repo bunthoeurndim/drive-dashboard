@@ -292,3 +292,27 @@
   recognition) could not be exercised in the sandbox — Naomi's phone
   test is the check for those; the Apps WebView shows an honest note if
   a site refuses framing in the preview.
+
+## 2026-11-29 — v0.6.1 (GNav = full Google Maps web)
+
+- GNav now loads the FULL Google Maps web page (google.com/maps) in its
+  frame — not the keyless output=embed frame, and no longer the
+  dashboard's own Leaflet map. Naomi's screenshot was right: the embed
+  was the limitation. In GNav, Google's own page now provides search with
+  Directions, tap-a-place cards (Directions / Start / Save / Share),
+  long-press pin drops with place cards, and one-finger pan.
+- The dashboard's chrome stays on top: the "Find a place" pill loads
+  google.com/maps/search/<place>, and the Directions sheet (Drive /
+  Two-wheeler / Walk / Public transport) loads real google.com/maps/dir
+  routes with the matching travel mode; "Your location" resolves to the
+  phone's GPS.
+- Deeplink to the Google Maps app stays blocked three ways: the frame is
+  sandboxed without popup/top-navigation permission (so Google's "Open
+  app" button can't escape), GNav only ever sets google.com/maps web URLs
+  in its own frame, and any maps/intent/geo link or window.open in the
+  page is still intercepted into GNav.
+- Home and every other screen are untouched. (v0.6.0's GNav-on-Leaflet
+  build was in the preview only; it never reached GitHub/Railway.)
+- Honest limit: the test sandbox blocks google.com entirely, so the live
+  Google page itself couldn't be exercised here — Naomi's phone is the
+  check for that, as with previous GNav builds.
