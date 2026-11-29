@@ -257,3 +257,38 @@
   through and around it; now a full-stage screen with a solid background,
   like the Weather prototype screen — content padded past the rail, rail
   still on top, no map showing anywhere.
+
+## 2026-11-29 — v0.6.0 (GNav like Google Maps, Apps restored, all menus real)
+
+- GNav rebuilt to match the Google Maps screenshot: the Google map fills
+  the whole stage with a floating "Find a place" pill on top, a "Your
+  location" pill, and a Directions bottom sheet with Drive / Two-wheeler /
+  Walk mode circles plus a Public transport row; origin/destination
+  fields load real Google directions in the frame.
+- Deeplink to the Google Maps app blocked three ways: the frame is
+  sandboxed with no popup/top-navigation permission (its "Open app"
+  affordances cannot escape), GNav only ever loads output=embed URLs, and
+  any maps/intent/geo link or window.open in the page is intercepted and
+  routed into GNav with a toast.
+- Apps & Web restored in the rail and menu-order editor in the approved
+  middle position (Home, GNav, Media, Phone, Weather, Nearby Places,
+  Apps & Web, Radio & Podcasts, Notifications, Voice, Calendar, Phone
+  Status, Settings last): prototype tile grid where YouTube shows no URL
+  box and plays while driving, other sites keep theirs, and sites open in
+  a separate sandboxed in-page WebView that never gets the phone bridge.
+- Remaining menus are now real full-stage prototype screens with no map
+  showing through: Nearby Places (live OpenStreetMap places around the
+  phone GPS with distances, category chips, tap to route on Home),
+  Radio & Podcasts (bridge stations/podcasts; tapping one becomes the
+  phone's media session), Notifications (mirrored from the phone, Clear
+  all), Voice (mic orb + example phrases, real speech recognition where
+  the WebView offers it, commands act on the dashboard), Calendar
+  (current-month grid + phone calendar events), Phone Status (Bridge Live
+  cards from bridge status/GPS), and Settings (rail style, app colour,
+  the shared menu-order editor, and preference toggles — Reduce motion
+  and auto-open Media actually work; Day skin honestly says it isn't in
+  this build). Messages stays removed. Home and its map are untouched.
+- Honest limits: live external loads (Google embed, Overpass, speech
+  recognition) could not be exercised in the sandbox — Naomi's phone
+  test is the check for those; the Apps WebView shows an honest note if
+  a site refuses framing in the preview.
