@@ -212,3 +212,28 @@
   Messages screens) was tested in the Muse preview but its GitHub push
   failed (approval timed out after service restarts); GitHub stayed on
   v0.4.2 until this push.
+
+## 2026-11-29 — v0.5.2 (fixed 1920x960 viewpoint, Weather rebuilt to prototype)
+
+- Viewpoint FIXED at 1920x960 again, exactly like the approved prototype:
+  fit() now applies one uniform contain-fit scale and centres the stage on
+  any screen, and never resizes it. The previous "fluid fit" had resized
+  the stage to the phone's aspect, stretching the map, warping round
+  markers into ellipses, and pushing the clock/weather cluster onto a
+  second row; all fluid/stack-top modes are removed. Test controls readout
+  now says "dashboard fixed 1920 x 960".
+- Weather rebuilt to the prototype: a full-stage screen whose whole
+  background is the current condition's Phnom Penh photo; prototype header
+  ("Weather" + "Phnom Penh · from your phone's location and internet" +
+  GPS · PHONE INTERNET tag); a big photo "now" card on the left (caption
+  pill "Background · ... — matches now", 120px temperature, feels-like/
+  humidity and wind/UV meta); six hour cards and a 5-day forecast on the
+  right with prototype row titles ("Tomorrow · Mon 30 Nov", "Tuesday ·
+  1 Dec") and condition · min-max subtitles. Tapping a forecast day fades
+  both photos to that day and marks the row "Previewing"; tapping the big
+  card returns to now; refresh still resets to current weather. All values
+  live from the same Open-Meteo fetch (UV index added).
+- Test: weather code ran in Node against a canned Open-Meteo response —
+  23/23 assertions pass (6 hour cards from "Now", 5 forecast rows,
+  preview caption, big-card tap and pageshow clear the preview). Live
+  Open-Meteo/photos could not be exercised in the sandbox (blocked there).

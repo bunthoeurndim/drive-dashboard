@@ -25,11 +25,14 @@
   screens in the same pattern — now playing + queue from the phone's
   media session, recent calls + a dial pad —
   all fed through the bridge, with honest empty states where the
-  phone offers nothing. Weather is a real screen too: the current
-  condition over its Phnom Penh photo background, the next 12 hours
-  and a 7-day forecast from the same Open-Meteo fetch as the Home
-  pill, and tapping a forecast day previews that day's background
-  (temporary — a refresh resets to the current weather). Messages
+  phone offers nothing. Weather is a real screen too, in the
+  approved prototype's layout: the current condition's Phnom Penh
+  photo fills the whole stage, a big photo card shows the current
+  weather, six hour cards and a 5-day forecast sit on the right —
+  all from the same Open-Meteo fetch as the Home pill — and tapping
+  a forecast day previews that day's photo as both backgrounds
+  (temporary — a refresh resets to the current weather; tapping the
+  big card returns to now). Messages
   and Apps & Web were removed entirely: the rail is Home, GNav,
   Media, Phone, Weather, Nearby Places, Radio & Podcasts,
   Notifications, Voice, Calendar, Phone Status, Settings. The phone-status strip is docked under the
@@ -39,26 +42,26 @@
   for the old MapLibre build ("Map could not load" on the phone). The
   previous CARTO dark tiles now come back watermarked "API KEY
   REQUIRED", so they were replaced. Nominatim search,
-  OSRM routing, live Open-Meteo weather. The dashboard never scrolls:
-  at run time the page validates the viewing screen against the
-  1920x960 design — a screen matching the design's 2:1 shape keeps the
-  design exactly; any other screen gets a dynamic contain-fit. The
-  fit does not trust the viewport metrics alone: it applies a fit,
-  reads the RENDERED stage and map boxes back, and corrects scale and
-  position from what is actually painted (shrinking by the exact
-  overflow ratio, re-centring on the visible box) until both layers
-  provably sit inside the visible screen and on top of each other.
+  OSRM routing, live Open-Meteo weather. The dashboard never scrolls
+  and the stage NEVER changes size: it is fixed at the 1920x960
+  design, exactly like the approved prototype ("on a phone it scales
+  down; in the car it fills 1920 × 960"). fit() applies ONE uniform
+  contain-fit scale and centres the stage in the visible screen; it
+  does not trust the viewport metrics alone — it reads the RENDERED
+  stage and map boxes back and corrects scale and position from what
+  is actually painted (shrinking by the exact overflow ratio,
+  re-centring on the visible box) until both layers provably sit
+  inside the visible screen and on top of each other. An earlier
+  "fluid fit" resized the stage to the viewing screen's aspect
+  instead (1280x~2780 on a portrait phone): the composition stopped
+  being the 1920x960 design, the schematic stretched and its markers
+  warped, and the top cluster reflowed onto a second row — reported
+  as "it breaks the app view point as no fixed screen size", so the
+  fixed stage is restored and the size is never touched again.
   The phone is FAKE: assets/mock-bridge.js implements
   the window.AndroidBridge contract with simulated battery/GPS/media data,
   labelled MOCK BRIDGE on screen. Nothing here talks to a car; merging
   into AionLink happens only after this Home is approved.
-  Fit fix: on a screen narrower than the design's 2:1 shape the old
-  contain-fit letterboxed the whole dashboard into a thin strip in
-  the middle of the screen (portrait phone: roughly the central
-  quarter, black above and below) with the map squeezed inside it —
-  "the map breaks the viewing". fit() now resizes the stage itself
-  to the screen's aspect on such screens so the dashboard and the
-  map fill the visible screen exactly (see fit()).
   Pinch fix: two-finger pinch zoom used to call Leaflet setZoom +
   panBy on every pointermove, tearing the tile grid down mid-
   gesture until the map went black. The pinch is now a CSS preview
@@ -101,15 +104,16 @@ button{ font-family:inherit; cursor:pointer; border:none; background:none; color
 button:active{ transform:scale(.96); }
 button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px; border-radius:8px; }
 
-/* Stage: 1920x960 design at the design's 2:1 aspect, positioned +
-   scaled by JS fit() to the same visible-viewport box as the map
-   layer (see fit()). On screens narrower than 2:1 fit() resizes the
-   stage itself to the screen's aspect (fluid size, set inline) so
-   the dashboard fills the screen instead of letterboxing into a
-   strip. fit() does not trust the measurement alone: it reads the
-   rendered box back and corrects scale/position from what is
-   actually painted, so a host reporting a taller viewport than it
-   shows cannot slide the stage (or the map) off the visible screen. */
+/* Stage: FIXED at the 1920x960 design size — fit() only ever scales
+   it (one uniform factor) and centres it; the size itself is never
+   changed, on any screen, so the composition is always the approved
+   1920x960 design (letterboxed by the page background where the
+   screen's shape differs). The map layer is positioned by fit() to
+   the same rendered box. fit() does not trust the measurement alone:
+   it reads the rendered box back and corrects scale/position from
+   what is actually painted, so a host reporting a taller viewport
+   than it shows cannot slide the stage (or the map) off the visible
+   screen. */
 .stage-wrap{ position:fixed; left:0; top:0; overflow:hidden; background:transparent; z-index:1; }
 /* Safe-area probe: lets fit() read env(safe-area-inset-*) as pixels. */
 #safeProbe{ position:fixed; left:0; top:0; width:0; height:0; visibility:hidden; pointer-events:none;
@@ -139,14 +143,13 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    box's diagonal — centred on the stage, so setBearing() can
    CSS-rotate it to any angle without ever uncovering a corner of
    the stage; .map-fixed clips the overhang. fit() sets the size in
-   pixels from the stage box it actually sized (the stage is only
-   exactly 2:1 at the design aspect; on a fluid-fit screen its
-   aspect is the screen's, where no fixed % pair stays square), and
-   the % size below is only the pre-fit fallback at 2:1 (111.81% of
-   width = 223.61% of height = the diagonal). At bearing 0 the
-   transform is a plain centring translate, under which Leaflet's
-   pointer maths stays exact (its local origin is the element's own
-   top-left corner, wherever that sits). */
+   pixels from the rendered stage box (the stage is always the fixed
+   1920x960 design, so the box is always 2:1), and the % size below
+   is only the pre-fit fallback (111.81% of width = 223.61% of
+   height = the diagonal). At bearing 0 the transform is a plain
+   centring translate, under which Leaflet's pointer maths stays
+   exact (its local origin is the element's own top-left corner,
+   wherever that sits). */
 #map{ position:absolute; left:50%; top:50%; width:111.81%; height:223.61%;
   transform:translate(-50%,-50%) rotate(0deg); transform-origin:center;
   background:transparent; z-index:1; touch-action:none;
@@ -235,15 +238,8 @@ body.rail-labels .rail .rail-test{ justify-content:flex-start; padding:9px 14px;
 body.rail-labels #searchPill, body.rail-labels #maneuverCard, body.rail-labels #mediaPill, body.rail-labels #searchResults, body.rail-labels #placesPanel, body.rail-labels #stopsPanel{ left:324px; }
 .eta-chip{ left:1210px; }
 body.rail-labels .eta-chip{ left:1292px; }
-/* Fluid fit (fit() adds body.fluid when the stage is resized to a
-   non-2:1 screen): centre-anchored chrome follows the stage's real
-   centre instead of the 1920 design coordinate. On a narrow stage
-   (body.stack-top) the clock/weather cluster would collide with the
-   search pill at the top, so it stacks on its own row under the
-   search and the phone-status strip follows it down. */
-body.fluid .eta-chip, body.fluid.rail-labels .eta-chip{ left:50%; }
-body.stack-top .top-right{ top:124px; }
-body.stack-top .bridge-strip{ top:214px; }
+/* The stage is fixed at 1920x960, so centre-anchored chrome always
+   uses the design coordinates above — there is no fluid/stack mode. */
 
 /* Search pill */
 #searchPill{ top:30px; height:78px; min-width:520px; padding:0 14px 0 28px; font-size:29px; font-weight:600; color:#fff; text-align:left; }
@@ -540,47 +536,83 @@ body.rail-labels .sub-screen{ left:324px; }
 .dial-call{ height:76px; border-radius:999px; background:var(--grn); color:var(--on-accent);
   font-size:24px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:12px; }
 
-/* Weather screen: the current condition's Phnom Penh photo fills
-   the panel; forecast rows sit on translucent chips over a scrim so
-   they stay readable over any of the 10 backgrounds. */
-.wx-screen{ background:#101012; }
-.wx-bg{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
-.wx-scrim{ position:absolute; inset:0; pointer-events:none;
-  background:linear-gradient(180deg, rgba(8,8,10,.58), rgba(8,8,10,.22) 42%, rgba(8,8,10,.74)); }
-.wx-bar{ position:relative; background:rgba(13,13,15,.48); }
-.wx-previewing{ flex:none; font-size:15px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
-  color:var(--on-accent); background:var(--grn); border-radius:999px; padding:7px 14px; }
-.wx-body{ position:relative; flex:1; min-height:0; overflow-y:auto; padding:30px 34px 34px;
-  display:flex; flex-direction:column; gap:26px; }
-.wx-now{ display:flex; align-items:center; gap:28px; }
-.wx-now-ic{ color:var(--amber); display:flex; flex:none; filter:drop-shadow(0 4px 14px rgba(0,0,0,.5)); }
-.wx-now-temp{ font-size:112px; font-weight:800; line-height:.95; letter-spacing:-.01em;
-  text-shadow:0 6px 30px rgba(0,0,0,.45); }
-.wx-now-txt{ display:flex; flex-direction:column; gap:6px; min-width:0; }
-.wx-now-cond{ font-size:36px; font-weight:800; text-shadow:0 4px 18px rgba(0,0,0,.5); }
-.wx-now-meta{ font-size:21px; font-weight:600; color:rgba(255,255,255,.82); }
-.wx-sec{ font-size:18px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:rgba(255,255,255,.75); }
-.wx-hours{ display:flex; flex-wrap:wrap; gap:12px; }
-.wx-hour{ display:flex; flex-direction:column; align-items:center; gap:7px; min-width:98px;
-  padding:15px 14px 13px; border-radius:16px; background:rgba(13,13,15,.55); }
-.wx-hour .wh-t{ font-size:16px; font-weight:700; color:rgba(255,255,255,.72); }
-.wx-hour .wh-ic{ color:var(--amber); display:flex; }
-.wx-hour .wh-v{ font-size:22px; font-weight:800; }
-.wx-days{ display:flex; flex-direction:column; gap:10px; }
-.wx-day{ display:flex; align-items:center; gap:18px; width:100%; text-align:left; color:#fff;
-  padding:16px 20px; border-radius:18px; background:rgba(13,13,15,.55); border:1.5px solid transparent; }
-.wx-day.on{ border-color:var(--grn); background:rgba(13,13,15,.72); }
-.wx-day-when{ width:238px; flex:none; font-size:21px; font-weight:700; white-space:nowrap; }
-.wx-day-ic{ color:var(--amber); display:flex; flex:none; }
-.wx-day-cond{ flex:1; min-width:0; font-size:19px; font-weight:600; color:rgba(255,255,255,.82);
+/* Weather screen — rebuilt to the approved prototype: a FULL-STAGE
+   screen (not a floating panel) whose whole background is the
+   current condition's Phnom Penh photo, a big photo card for "now"
+   on the left, six hour cards and a 5-day forecast on the right.
+   Content is padded past the rail (166px icons mode, 330px labels
+   mode), like the prototype's screens. Previewing a forecast day
+   swaps BOTH photos (screen background + card) with a fade; tapping
+   the big card returns to the current condition. */
+.wx-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:#101012; }
+.wx-bg{ position:absolute; inset:0; z-index:0; }
+.wx-bg img{ width:100%; height:100%; object-fit:cover; display:block; transition:opacity .45s ease; }
+.wx-bg.fading img{ opacity:.2; }
+.wx-bg::after{ content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(100deg, rgba(8,10,12,.8) 0%, rgba(8,10,12,.58) 48%, rgba(8,10,12,.4) 100%),
+             linear-gradient(0deg, rgba(8,10,12,.6), rgba(8,10,12,.1) 55%); }
+@media (prefers-reduced-motion: reduce){ .wx-bg img, .wx-now-bg{ transition:none; } }
+.wx-inner{ position:relative; z-index:2; height:100%; display:flex; flex-direction:column;
+  padding:46px 48px 42px 166px; }
+body.rail-labels .wx-inner{ padding-left:330px; }
+.wx-head{ display:flex; align-items:flex-end; justify-content:space-between; gap:20px; margin-bottom:30px; flex:none; }
+.wx-head h2{ font-size:46px; font-weight:800; margin:0; letter-spacing:-.01em; }
+.wx-sub{ color:var(--mut); font-size:22px; font-weight:600; margin-top:6px; }
+.wx-head-r{ display:flex; align-items:center; gap:14px; flex:none; }
+.src-tag{ display:inline-flex; align-items:center; gap:8px; flex:none;
+  background:color-mix(in srgb, var(--grn) 13%, transparent); color:var(--grn-bright);
+  font-size:18px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  padding:10px 16px; border-radius:10px; }
+.src-tag.net{ background:rgba(91,147,255,.14); color:#9dbdff; }
+.wx-close{ flex:none; padding:14px 22px; border-radius:999px; border:1.5px solid var(--line);
+  font-size:19px; font-weight:800; color:#fff; background:rgba(13,13,15,.48); }
+.wx-grid{ display:grid; grid-template-columns:520px 1fr; gap:26px; flex:1; min-height:0; }
+/* The "now" card: the condition photo is the card's own background;
+   its text always shows the CURRENT weather, even while a forecast
+   day's photo is being previewed behind it. */
+.wx-now{ padding:36px; position:relative; overflow:hidden; min-height:452px; width:100%;
+  display:flex; flex-direction:column; justify-content:flex-end; text-align:left; color:#fff;
+  background:#1c2126; border:1px solid var(--line-soft); border-radius:28px; }
+.wx-now-bg{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; transition:opacity .45s ease; }
+.wx-now.fading .wx-now-bg{ opacity:.25; }
+.wx-now::after{ content:""; position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(0deg, rgba(6,8,10,.88) 0%, rgba(6,8,10,.45) 52%, rgba(6,8,10,.08) 100%); }
+.wx-now > *:not(.wx-now-bg){ position:relative; z-index:2; }
+.wx-bg-cap{ align-self:flex-start; margin-bottom:auto; display:inline-flex; align-items:center; gap:9px;
+  background:rgba(8,10,12,.62); border:1px solid rgba(255,255,255,.22); border-radius:999px;
+  padding:9px 16px; font-size:17.5px; font-weight:700; color:#fff; }
+.wx-bg-cap .cdot{ width:10px; height:10px; border-radius:50%; background:var(--grn-bright); flex:none; }
+.wx-now .big{ display:block; font-size:120px; font-weight:800; line-height:1; text-shadow:0 4px 26px rgba(0,0,0,.55); }
+.wx-now .cond{ display:block; font-size:30px; font-weight:700; margin-top:10px; text-shadow:0 2px 14px rgba(0,0,0,.6); }
+.wx-now .meta{ display:block; color:rgba(255,255,255,.86); font-size:22px; font-weight:600; margin-top:8px; line-height:1.5; text-shadow:0 2px 12px rgba(0,0,0,.6); }
+.wx-right{ min-width:0; min-height:0; overflow-y:auto; padding-right:4px; }
+.wx-hours{ display:grid; grid-template-columns:repeat(6,1fr); gap:14px; }
+.wx-hour{ background:rgba(22,23,26,.88); border:1px solid var(--line-soft); border-radius:20px;
+  padding:20px 10px; text-align:center; display:flex; flex-direction:column; align-items:center; }
+.wx-hour .wh-t{ font-size:20px; font-weight:700; color:var(--mut); }
+.wx-hour .wh-ic{ color:var(--amber); display:flex; margin-top:10px; }
+.wx-hour .wh-v{ font-size:32px; font-weight:800; margin-top:10px; }
+.wx-forecast-head{ display:flex; align-items:baseline; justify-content:space-between; gap:16px;
+  margin-top:22px; margin-bottom:2px; padding:0 4px; }
+.wx-forecast-head .fh-t{ font-size:19px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:rgba(255,255,255,.92); }
+.wx-forecast-head .fh-hint{ font-size:19px; font-weight:600; color:rgba(255,255,255,.72); text-align:right; }
+.wx-days{ display:flex; flex-direction:column; gap:14px; margin-top:16px; }
+.wx-day{ display:flex; align-items:center; gap:20px; width:100%; text-align:left; color:#fff;
+  background:rgba(22,23,26,.88); border:1px solid var(--line-soft); border-radius:22px; padding:18px 26px; }
+.wx-day .ic{ width:62px; height:62px; border-radius:18px; flex:none; display:flex; align-items:center; justify-content:center;
+  background:rgba(255,255,255,.07); color:var(--amber); }
+.wx-day .t{ font-size:27px; font-weight:700; white-space:nowrap; }
+.wx-day .s{ display:block; font-size:21px; font-weight:600; color:var(--mut); margin-top:2px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.wx-day-temps{ flex:none; font-size:21px; font-weight:800; white-space:nowrap; }
-.wx-day-temps span{ color:rgba(255,255,255,.6); font-weight:600; }
-.wx-day-tag{ flex:none; font-size:13px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
-  color:var(--on-accent); background:var(--grn); border-radius:999px; padding:5px 11px; }
-.wx-hint{ margin:0; font-size:17px; font-weight:600; color:rgba(255,255,255,.78); line-height:1.5; }
-.wx-empty{ color:rgba(255,255,255,.85); font-size:19px; font-weight:600; line-height:1.5;
-  background:rgba(13,13,15,.55); border-radius:16px; padding:18px 20px; }
+.wx-day .end{ margin-left:auto; text-align:right; flex:none; }
+.wx-state{ display:inline-flex; align-items:center; justify-content:center; min-width:44px;
+  font-size:30px; line-height:1; font-weight:700; color:var(--mut); }
+.wx-day.on{ border-color:color-mix(in srgb, var(--grn-bright) 85%, transparent);
+  background:color-mix(in srgb, var(--grn-deep) 72%, transparent); }
+.wx-day.on .wx-state{ min-width:0; font-size:17px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--grn-bright); background:rgba(255,255,255,.12); padding:8px 12px; border-radius:999px; }
+.wx-empty{ color:rgba(255,255,255,.88); font-size:20px; font-weight:600; line-height:1.5;
+  background:rgba(22,23,26,.88); border:1px solid var(--line-soft); border-radius:18px; padding:20px 24px; margin-top:16px; }
 
 /* Test controls panel (hosted test only — the real Settings screen comes later) */
 .test-panel{ position:absolute; left:160px; bottom:30px; z-index:50; width:520px; padding:22px 24px;
@@ -835,39 +867,40 @@ body.rail-labels .test-panel{ left:324px; }
         </div>
       </section>
 
-      <!-- Weather screen: current condition over its Phnom Penh
-           photo background, hourly + daily forecast from the same
-           Open-Meteo fetch as the Home pill. Tapping a forecast day
-           previews that day's background; the preview is temporary
-           and resets to the current weather on refresh. -->
-      <section class="sub-screen wx-screen" id="weatherScreen" hidden aria-label="Weather">
-        <img class="wx-bg" id="wxBg" alt="">
-        <div class="wx-scrim"></div>
-        <div class="sub-bar wx-bar">
-          <span class="sub-ic" id="wxScrIcon"></span>
-          <span class="sub-title">Weather</span>
-          <span class="sub-sub">Phnom Penh</span>
-          <span class="wx-previewing" id="wxPreviewTag" hidden>Previewing</span>
-          <button class="sub-close" type="button" data-close-screen>Back to Home</button>
-        </div>
-        <div class="wx-body">
-          <div class="wx-now">
-            <span class="wx-now-ic" id="wxNowIcon"></span>
-            <span class="wx-now-temp" id="wxNowTemp">--°</span>
-            <span class="wx-now-txt">
-              <span class="wx-now-cond" id="wxNowCond">—</span>
-              <span class="wx-now-meta" id="wxNowMeta"></span>
-            </span>
+      <!-- Weather screen — the approved prototype layout: the
+           current condition's Phnom Penh photo fills the WHOLE
+           stage; a big photo card on the left always shows the
+           current weather; six hour cards and a 5-day forecast sit
+           on the right. Tapping a forecast day previews that day's
+           photo as both backgrounds (temporary — a refresh resets
+           to the current weather); tapping the big card returns to
+           now. All values come from the same Open-Meteo fetch as
+           the Home pill. -->
+      <section class="wx-screen" id="weatherScreen" hidden aria-label="Weather">
+        <div class="wx-bg" id="wxBgWrap" aria-hidden="true"><img id="wxBg" alt=""></div>
+        <div class="wx-inner">
+          <div class="wx-head">
+            <div><h2>Weather</h2><div class="wx-sub">Phnom Penh · from your phone's location and internet</div></div>
+            <div class="wx-head-r">
+              <span class="src-tag net">GPS · phone internet</span>
+              <button class="wx-close" type="button" data-close-screen>Back to Home</button>
+            </div>
           </div>
-          <div>
-            <div class="wx-sec">Next hours</div>
-            <div class="wx-hours" id="wxHours" style="margin-top:12px"></div>
+          <div class="wx-grid">
+            <button class="wx-now" id="wxNowCard" type="button" title="Back to current conditions" aria-label="Current weather in Phnom Penh — tap to return to current conditions">
+              <img class="wx-now-bg" id="wxNowBg" alt="">
+              <span class="wx-bg-cap"><span class="cdot"></span><span id="wxBgCap">Background · —</span></span>
+              <span class="big" id="wxNowTemp">--°</span>
+              <span class="cond" id="wxNowCond">—</span>
+              <span class="meta" id="wxNowMeta"></span>
+            </button>
+            <div class="wx-right">
+              <div class="wx-hours" id="wxHours"></div>
+              <div class="wx-forecast-head"><span class="fh-t">5-day forecast</span><span class="fh-hint">Tap a day to preview its background</span></div>
+              <div class="wx-days" id="wxDays"></div>
+              <div class="wx-empty" id="wxEmpty" hidden>The forecast could not be loaded — check the connection, then reopen Weather. The photos still show the current condition.</div>
+            </div>
           </div>
-          <div>
-            <div class="wx-sec">7-day forecast</div>
-            <div class="wx-days" id="wxDays" style="margin-top:12px"></div>
-          </div>
-          <p class="wx-hint">Tap a forecast day to preview its background. The preview is temporary — it resets to the current weather when the page refreshes.</p>
         </div>
       </section>
 
@@ -932,22 +965,21 @@ body.rail-labels .test-panel{ left:324px; }
     return Math.floor(min / 60) + " h " + (min % 60) + " min";
   }
 
-  /* ---------- Stage scaling: validated, self-correcting fit ----------
-     The dashboard is drawn once at 1920x960 (the car display — the
-     desired screen). At run time the page VALIDATES the viewing
-     screen against that design:
-       - a screen whose shape matches the design (2:1) or is wider
-         keeps the design as-is: the fit fills it exactly, nothing
-         rescaled away, nothing cut off;
-       - any narrower screen gets a FLUID fit: the stage itself is
-         resized to the screen's aspect (design height 960, width
-         following the aspect down to a 1280 floor, height growing
-         past that) so the dashboard and the map FILL the visible
-         screen. The earlier contain-fit letterboxed the dashboard
-         into a thin strip in the middle of a portrait phone — the
-         map squeezed into the central quarter of the screen, black
-         above and below — which is what read as the map breaking
-         the viewing.
+  /* ---------- Stage scaling: FIXED size, validated fit ----------
+     The dashboard is drawn once at 1920x960 (the car display) and
+     the stage size NEVER changes — exactly like the approved
+     prototype, which scales its fixed 1920x960 stage by one uniform
+     factor ("on a phone it scales down; in the car it fills
+     1920 × 960"). fit() computes the single contain-fit scale
+     min(vw/1920, vh/960) and centres the stage in the visible
+     screen; where the screen's shape differs from 2:1 the page
+     background letterboxes around it. An earlier fluid fit resized
+     the stage to the screen's aspect (1280x~2780 on a portrait
+     phone): the composition stopped being the design, the schematic
+     map stretched and its round markers warped into ellipses, and
+     the clock/weather cluster reflowed onto a second row — the
+     "no fixed screen size" breakage. Size is now untouchable; only
+     scale and position are ever adjusted.
      Why a correction loop, not just a measurement: on the phone this
      page kept arriving with the map layer taller than the visible
      screen — footer chrome below the fold, the Leaflet attribution
@@ -959,20 +991,18 @@ body.rail-labels .test-panel{ left:324px; }
      the failure — it never corrected anything. A host can also
      report a viewport taller than what it actually shows (browser
      chrome over a taller layout viewport, shells that settle late).
-     So fit() now works in ONE space (client space, where the visible
+     So fit() works in ONE space (client space, where the visible
      viewport is the rect (0,0,vv.width,vv.height)), applies the fit,
      reads the rendered stage and map boxes back, and CORRECTS from
-     the rendered geometry — shrink by the exact overflow ratio,
-     re-centre by the measured centre error — until the stage provably
-     sits inside the visible box and the map box equals the stage box.
-     Corrections are measured, never assumed, so they hold whichever
-     metric a given host gets wrong. */
+     the rendered geometry — shrink the SCALE by the exact overflow
+     ratio, re-centre by the measured centre error — until the stage
+     provably sits inside the visible box and the map box equals the
+     stage box. Corrections are measured, never assumed, so they hold
+     whichever metric a given host gets wrong. */
   var DESIGN_W=1920, DESIGN_H=960;
-  /* The stage's current design size: DESIGN_W x DESIGN_H at the
-     design aspect; on a narrower screen fit() resizes the stage to
-     the screen's aspect (fluid fit) and these track that size. */
+  /* The stage's design size is a constant: 1920x960, always. */
   var stageW=DESIGN_W, stageH=DESIGN_H;
-  var lastFit={ scale:1, mode:'design', valid:true, vw:0, vh:0, passes:0, corrected:false, stageW:DESIGN_W, stageH:DESIGN_H };
+  var lastFit={ scale:1, mode:'fixed', valid:true, vw:0, vh:0, passes:0, corrected:false, stageW:DESIGN_W, stageH:DESIGN_H };
   function safeAreaInsets(){
     var el=$('safeProbe'); if(!el) return { top:0, right:0, bottom:0, left:0 };
     var cs=getComputedStyle(el);
@@ -1005,31 +1035,14 @@ body.rail-labels .test-panel{ left:324px; }
   function fit(){
     var box=visibleBox();
     var wrap=$('stageWrap'), mf=$('mapFixed'), stage=$('stage');
-    /* Stage size for THIS screen. At the design aspect (2:1) and
-       wider, the stage is the design 1920x960, contain-fit as
-       before. On any narrower screen, contain-fit letterboxes the
-       whole dashboard into a thin strip in the middle of the screen
-       with the map squeezed inside it — on a portrait phone the
-       strip is about a quarter of the screen height, black above
-       and below, which reads as the map breaking the viewing. So
-       below 2:1 the stage itself is resized to the screen's aspect
-       and fills the visible box exactly (fluid fit): the design
-       height stays 960 and the width follows the aspect, down to a
-       1280 floor; past that aspect the width stays 1280 and the
-       height grows instead. The chrome is corner/edge anchored, so
-       it spreads to the screen's real corners — search and rail at
-       the left, clock/weather and speed at the right, media at the
-       bottom — and the map fills everything between them. */
-    var aspect=box.w/Math.max(1, box.h);
-    var W=DESIGN_W, H=DESIGN_H, fluid=false;
-    if(aspect<2){
-      fluid=true;
-      W=Math.round(DESIGN_H*aspect);
-      if(W<1280){ W=1280; H=Math.round(W/aspect); }
-    }
+    /* The stage size is FIXED at the 1920x960 design on every
+       screen — never resized to the screen's aspect. The only
+       freedom fit() has is the single uniform contain-fit scale
+       below and the centred position; where the screen is not 2:1
+       the scaled stage letterboxes inside the page background,
+       exactly like the prototype. */
+    var W=DESIGN_W, H=DESIGN_H;
     stageW=W; stageH=H;
-    document.body.classList.toggle('fluid', fluid);
-    document.body.classList.toggle('stack-top', fluid && W<1450);
     var s=Math.min(box.w/W, box.h/H);
     if(!(s>0) || !isFinite(s)) s=1;
     /* Target: the stage centred in the visible box (client space). */
@@ -1100,8 +1113,7 @@ body.rail-labels .test-panel{ left:324px; }
        so the attribution CSS scales the footer with the dashboard. */
     try { mf.style.setProperty('--attr-scale', String(Math.round(s*1000)/1000)); } catch(e){}
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
-      corrected:corrected, stageW:W, stageH:H,
-      mode:(W===DESIGN_W && H===DESIGN_H) ? 'design' : 'responsive' };
+      corrected:corrected, stageW:W, stageH:H, mode:'fixed' };
     renderFitInfo();
     if(map){ try { map.invalidateSize(); } catch(e){} }
     updateRailHint();
@@ -1113,7 +1125,7 @@ body.rail-labels .test-panel{ left:324px; }
   function renderFitInfo(){
     var el=$('tpFitInfo'); if(!el) return;
     el.textContent='Screen '+Math.round(lastFit.vw)+' × '+Math.round(lastFit.vh)+
-      ' · dashboard '+Math.round(lastFit.stageW||DESIGN_W)+' × '+Math.round(lastFit.stageH||DESIGN_H)+
+      ' · dashboard fixed '+Math.round(lastFit.stageW||DESIGN_W)+' × '+Math.round(lastFit.stageH||DESIGN_H)+
       ' · scale '+lastFit.scale.toFixed(3)+
       (lastFit.valid ? ' · fits inside the screen ✓'
                      : ' · still adjusting — reopen this panel in a moment');
@@ -1584,6 +1596,7 @@ body.rail-labels .test-panel{ left:324px; }
   var wxData=null;       /* full Open-Meteo response, once the fetch lands */
   var wxPreviewKey=null; /* forecast-day preview background key — memory only, so a refresh resets it */
   var wxPreviewDay=-1;   /* which daily row is being previewed (-1: none) */
+  var wxPreviewLabel=''; /* the previewed day's condition label, for the card caption */
   function applyWx(key, label, temp){
     var img=WX_IMG[key]||WX_IMG.partly;
     $('wxThumb').src=img;
@@ -1594,7 +1607,7 @@ body.rail-labels .test-panel{ left:324px; }
   }
   function loadWeather(){
     if (typeof fetch !== 'function'){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); return; }
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=11.55&longitude=104.92&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=Asia%2FPhnom_Penh')
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=11.55&longitude=104.92&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m,uv_index&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=Asia%2FPhnom_Penh')
       .then(function(r){ return r.json(); })
       .then(function(d){
         var c=d.current||{};
@@ -1610,86 +1623,123 @@ body.rail-labels .test-panel{ left:324px; }
   /* Refresh / pageshow always resets to the current condition:
      any forecast-day background preview is forgotten. */
   window.addEventListener('pageshow', function(){
-    wxPreviewKey=null; wxPreviewDay=-1;
+    wxPreviewKey=null; wxPreviewDay=-1; wxPreviewLabel='';
     applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp);
     if(!$('weatherScreen').hidden) renderWeather();
   });
 
-  /* ---------- Weather screen ----------
-     Current condition over its Phnom Penh photo background, the
-     next 12 hours, and the 7-day forecast — all from the same
-     Open-Meteo fetch as the Home pill. Tapping a forecast day
-     previews THAT day's photo background (its row is tagged
-     "Previewing"); tapping Today, or the previewed day again,
-     returns to the current weather's background. */
-  $('wxScrIcon').innerHTML=IC.wx;
+  /* ---------- Weather screen (prototype layout, live data) ----------
+     The whole stage takes its background photo from the current
+     condition; the big card on the left carries the same photo and
+     always shows the CURRENT weather. Six hour cards, then the
+     5-day forecast (tomorrow + the next four days, like the
+     prototype). Tapping a forecast day previews THAT day's photo
+     as both backgrounds — its row's state turns into a "Previewing"
+     pill and the card caption switches to "Preview · … — tap the
+     big card for now"; tapping the big card returns to now. */
   var WX_DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var WX_DAYS_FULL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   var WX_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  /* Prototype row titles: "Tomorrow · Sun 29 Nov", then
+     "Monday · 30 Nov", "Tuesday · 1 Dec", … */
   function wxDayName(iso, idx){
     var p=String(iso||'').split('-');
-    if(p.length!==3) return idx===0? 'Today' : '';
+    if(p.length!==3) return '';
     var dt=new Date(Date.UTC(+p[0], +p[1]-1, +p[2]));
-    var s=WX_DAYS[dt.getUTCDay()]+' '+(+p[2])+' '+WX_MONTHS[+p[1]-1];
-    return idx===0? 'Today · '+s : s;
+    if(idx===1) return 'Tomorrow · '+WX_DAYS[dt.getUTCDay()]+' '+(+p[2])+' '+WX_MONTHS[+p[1]-1];
+    return WX_DAYS_FULL[dt.getUTCDay()]+' · '+(+p[2])+' '+WX_MONTHS[+p[1]-1];
   }
   function showWeather(){
     $('weatherScreen').hidden=false;
     renderWeather();
   }
+  /* Fade-swap both photos (screen background + big card) to a
+     condition key, the prototype's setWxBg behaviour. */
+  var wxShownKey=null;
+  function setWxPhotos(key){
+    if(key===wxShownKey) return;
+    wxShownKey=key;
+    var src=WX_IMG[key]||WX_IMG.partly;
+    var wrap=$('wxBgWrap'), card=$('wxNowCard'), bg=$('wxBg'), hero=$('wxNowBg');
+    wrap.classList.add('fading'); card.classList.add('fading');
+    setTimeout(function(){
+      bg.src=src; hero.src=src;
+      bg.alt='Phnom Penh weather photo: '+(WX_LABEL[key]||'');
+      hero.alt='Phnom Penh weather photo: '+(WX_LABEL[key]||'');
+      var done=function(){ wrap.classList.remove('fading'); card.classList.remove('fading'); };
+      bg.onload=done;
+      setTimeout(done, 500);
+    }, 180);
+  }
   function renderWeather(){
+    var previewing=!!wxPreviewKey;
     var bgKey=wxPreviewKey||wxCurrent.key;
-    $('wxBg').src=WX_IMG[bgKey]||WX_IMG.partly;
-    $('wxBg').alt='Phnom Penh weather photo: '+(WX_LABEL[bgKey]||'');
-    $('wxPreviewTag').hidden=!wxPreviewKey;
-    $('wxNowIcon').innerHTML=wxIcon(wxCurrent.key, 92);
+    var bgLabel=previewing? (wxPreviewLabel||WX_LABEL[bgKey]||'') : wxCurrent.label;
+    setWxPhotos(bgKey);
+    $('wxBgCap').textContent=previewing
+      ? 'Preview · '+bgLabel+' — tap the big card for now'
+      : 'Background · '+bgLabel+' — matches now';
+    /* The card's text is always the current weather. */
     $('wxNowTemp').textContent=Math.round(wxCurrent.temp)+'°';
     $('wxNowCond').textContent=wxCurrent.label;
     var hours=$('wxHours'), days=$('wxDays');
     if(!wxData || !wxData.daily || !wxData.hourly){
       $('wxNowMeta').textContent='';
       hours.innerHTML='';
-      days.innerHTML='<div class="wx-empty">The forecast could not be loaded — check the connection, then reopen Weather. The photo still shows the current condition.</div>';
+      days.innerHTML='';
+      $('wxEmpty').hidden=false;
       return;
     }
+    $('wxEmpty').hidden=true;
     var c=wxData.current||{};
-    var meta=[];
-    if(c.apparent_temperature!=null) meta.push('Feels like '+Math.round(c.apparent_temperature)+'°');
-    if(c.relative_humidity_2m!=null) meta.push('Humidity '+Math.round(c.relative_humidity_2m)+'%');
-    if(c.wind_speed_10m!=null) meta.push('Wind '+Math.round(c.wind_speed_10m)+' km/h');
-    $('wxNowMeta').textContent=meta.join(' · ');
-    /* Next 12 hours, starting at the current hour. */
+    var meta1=[], meta2=[];
+    if(c.apparent_temperature!=null) meta1.push('Feels like '+Math.round(c.apparent_temperature)+'°');
+    if(c.relative_humidity_2m!=null) meta1.push('Humidity '+Math.round(c.relative_humidity_2m)+'%');
+    if(c.wind_speed_10m!=null) meta2.push('Wind '+Math.round(c.wind_speed_10m)+' km/h');
+    if(c.uv_index!=null) meta2.push('UV index '+Math.round(c.uv_index));
+    $('wxNowMeta').innerHTML=meta1.join(' · ')+(meta1.length&&meta2.length? '<br>' : '')+meta2.join(' · ');
+    /* Six hour cards: Now + the next five hours (prototype). */
     var hh=wxData.hourly, times=hh.time||[], hhtml='';
     var start=0, curHour=String(c.time||'').slice(0,13);
     for(var i=0;i<times.length;i++){ if(String(times[i]).slice(0,13)===curHour){ start=i; break; } }
-    for(var j=start;j<Math.min(start+12, times.length);j++){
+    for(var j=start;j<Math.min(start+6, times.length);j++){
       var hk=wxKeyFor(hh.weather_code[j], hh.is_day[j]===1);
       hhtml+='<div class="wx-hour"><span class="wh-t">'+(j===start? 'Now' : String(times[j]).slice(11,16))+'</span>'
         +'<span class="wh-ic">'+wxIcon(hk, 30)+'</span>'
         +'<span class="wh-v">'+Math.round(hh.temperature_2m[j])+'°</span></div>';
     }
     hours.innerHTML=hhtml;
-    /* 7 days; every row is a button that previews its background. */
+    /* 5-day forecast: tomorrow + the next four days (prototype).
+       Every row previews its day's background. */
     var dd=wxData.daily, dhtml='';
-    for(var k=0;k<(dd.time||[]).length;k++){
+    var last=Math.min(6, (dd.time||[]).length);
+    for(var k=1;k<last;k++){
       var dk=wxKeyFor(dd.weather_code[k], true);
-      dhtml+='<button type="button" class="wx-day'+(k===wxPreviewDay?' on':'')+'" data-wx-day="'+k+'">'
-        +'<span class="wx-day-when">'+wxDayName(dd.time[k], k)+'</span>'
-        +'<span class="wx-day-ic">'+wxIcon(dk, 34)+'</span>'
-        +'<span class="wx-day-cond">'+(WMO[dd.weather_code[k]]||WX_LABEL[dk])+'</span>'
-        +'<span class="wx-day-temps"><span>'+Math.round(dd.temperature_2m_min[k])+'°</span> – '+Math.round(dd.temperature_2m_max[k])+'°</span>'
-        +(k===wxPreviewDay? '<span class="wx-day-tag">Previewing</span>' : '')
+      var dlabel=WMO[dd.weather_code[k]]||WX_LABEL[dk];
+      dhtml+='<button type="button" class="wx-day'+(k===wxPreviewDay?' on':'')+'" data-wx-day="'+k+'" data-wx-label="'+dlabel+'"'
+        +' title="Preview the '+dlabel+' background" aria-label="'+wxDayName(dd.time[k], k)+' — '+dlabel+', '+Math.round(dd.temperature_2m_min[k])+' to '+Math.round(dd.temperature_2m_max[k])+' degrees. Tap to preview its background">'
+        +'<span class="ic">'+wxIcon(dk, 26)+'</span>'
+        +'<span><span class="t">'+wxDayName(dd.time[k], k)+'</span>'
+        +'<span class="s">'+dlabel+' · '+Math.round(dd.temperature_2m_min[k])+'–'+Math.round(dd.temperature_2m_max[k])+'°</span></span>'
+        +'<span class="end"><span class="wx-state" aria-hidden="true">'+(k===wxPreviewDay? 'Previewing' : '›')+'</span></span>'
         +'</button>';
     }
     days.innerHTML=dhtml;
     Array.prototype.forEach.call(days.querySelectorAll('[data-wx-day]'), function(b){
       b.addEventListener('click', function(){
         var idx=+b.getAttribute('data-wx-day');
-        if(idx===0 || idx===wxPreviewDay){ wxPreviewDay=-1; wxPreviewKey=null; }
-        else { wxPreviewDay=idx; wxPreviewKey=wxKeyFor(wxData.daily.weather_code[idx], true); }
+        wxPreviewDay=idx;
+        wxPreviewKey=wxKeyFor(wxData.daily.weather_code[idx], true);
+        wxPreviewLabel=b.getAttribute('data-wx-label')||'';
         renderWeather();
       });
     });
   }
+  /* Tapping the big card returns to the current conditions. */
+  $('wxNowCard').addEventListener('click', function(){
+    wxPreviewDay=-1; wxPreviewKey=null; wxPreviewLabel='';
+    renderWeather();
+  });
   /* The Home weather pill opens the Weather screen. */
   $('wxPill').addEventListener('click', function(){ closeAllScreens(); showWeather(); markRail('weather'); });
 
