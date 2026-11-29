@@ -531,3 +531,27 @@
   can't be exercised in the sandbox — streams were already verified
   at HTTP level in prior builds; Naomi's phone is the final sound
   check.
+
+## 2026-11-29 — v0.7.4 (Session saved — carry from last session)
+
+- The dashboard now remembers the last session. Everything is saved
+  in localStorage under one new versioned key, nightmap.session.v1
+  — Settings (app colour, left menu style icons-only vs icon+name,
+  menu order, and all Settings toggles), the last open screen, the
+  Home map (position, zoom, bearing, and Road/Satellite/Both mode),
+  and media/radio state (current source, last station/podcast/phone
+  track, radio category, both volumes, podcast position, and play
+  state). On load it all restores silently and the app resumes
+  where the driver left off — a saved station/podcast reloads at
+  its saved volume and position and restarts if it was playing (or
+  stays loaded and paused if the browser blocks autoplay).
+- Saved places keep their existing nightmap.places.v1 key, and the
+  Radio Browser Cambodia cache keeps its existing key with the
+  older v1 cache still read as a fallback. Nothing that was
+  in-memory-only (menu order, accent, rail style) resets on reload
+  anymore.
+- Test: verified live in the audit probe — Ocean Blue + Icon+name
+  rail + Radio screen restored after reload, and Road map mode
+  restored. Menu-order drag and actual stream playback/resume were
+  not live-driven in the sandbox (no drag action; stream hosts
+  blocked there), so those rest on source review.

@@ -1766,6 +1766,162 @@ body.rail-labels .test-panel{ left:324px; }
     return Math.floor(min / 60) + " h " + (min % 60) + " min";
   }
 
+  /* ---------- Session persistence (localStorage) ----------
+     Everything the driver set up is restored silently on load
+     and carried into the next session: Settings (app colour,
+     left menu style, menu order, every Settings toggle), the
+     last open screen, the Home map (centre, zoom, bearing and
+     basemap mode Road / Satellite / Both), and the media/radio
+     state (current source, last station / podcast / phone
+     track, both volumes, and play state where the dashboard
+     itself can resume it). Saved places keep their own key
+     (nightmap.places.v1) and the Radio Browser Cambodia cache
+     keeps its own (nightmap.radiobrowser.kh.v2); everything
+     else lives in ONE versioned key here (the Cambodia cache
+     is read from its v2 key, falling back to the older v1 key).
+     Every access is
+     guarded — if storage is unavailable the dashboard still
+     works for the session, it just cannot carry anything over.
+     collectSession() reads the LIVE state where it exists and
+     falls back to the previously saved value for anything not
+     yet initialised, so an early save (a rail rebuild during
+     load, say) can never wipe a saved map position or a saved
+     stream before they have been restored. */
+  var SESSION_KEY='nightmap.session.v1';
+  var savedSession=null;
+  try {
+    var rawSession=localStorage.getItem(SESSION_KEY);
+    if(rawSession){
+      var parsedSession=JSON.parse(rawSession);
+      if(parsedSession && parsedSession.v===1) savedSession=parsedSession;
+    }
+  } catch(e){}
+  function savedSettings(){ return (savedSession && savedSession.settings) || {}; }
+  function savedMapState(){ return (savedSession && savedSession.map) || {}; }
+  function savedMediaState(){ return (savedSession && savedSession.media) || {}; }
+  function validMenuOrder(list){
+    if(!Array.isArray(list) || typeof DEFAULT_ORDER==='undefined' || !DEFAULT_ORDER) return null;
+    var out=[];
+    list.forEach(function(id){ if(DEFAULT_ORDER.indexOf(id)>=0 && out.indexOf(id)<0) out.push(id); });
+    DEFAULT_ORDER.forEach(function(id){ if(out.indexOf(id)<0) out.push(id); });
+    return out.length? out : null;
+  }
+  function stationSnapshot(s){
+    if(!s) return null;
+    return { title:s.title||'', sub:s.sub||'', live:!!s.live,
+      durationSec:s.durationSec||0, url:s.url||'', tags:s.tags||'' };
+  }
+  /* The stream player's own volume, kept apart from the phone's:
+     the two sliders drive different sources (audio-focus rule 5),
+     so each is saved and restored separately. */
+  var streamVolumePref=(typeof savedMediaState().streamVolume==='number')
+    ? savedMediaState().streamVolume : null;
+  /* Set once the saved media snapshot below has been restored,
+     so saves fired during load cannot wipe it first. */
+  var sessionMediaLive=false;
+  /* True while the saved settings are being applied at load.
+     The shared setters save on every call, and at load they run
+     in sequence (rail style first, accent second): without this
+     guard the first setter's save would snapshot the SECOND
+     setting's in-code default (accent "green") over the saved
+     value before its own restore ran — the accent came back
+     green on reload while everything else restored. While the
+     flag is up, saveSession() is a no-op; it is dropped right
+     after the initial setters have applied the saved values,
+     and the debounced saves other init steps queued then
+     snapshot the fully restored state. */
+  var sessionRestoring=true;
+  var sessionSaveTimer=null;
+  function collectSession(){
+    var prev=savedSession||{};
+    var ps=savedSettings(), pm=savedMapState(), pmd=savedMediaState();
+    var out={ v:1, savedAt:Date.now() };
+    out.settings={
+      accent:(typeof accent==='string' && accent)? accent : (ps.accent||'green'),
+      railMode:(typeof railMode==='string' && railMode)? railMode : (ps.railMode||'icons'),
+      menuOrder:(typeof menuOrder!=='undefined' && menuOrder && menuOrder.length)
+        ? menuOrder.slice() : (ps.menuOrder||null),
+      prefs:(typeof prefs!=='undefined' && prefs)
+        ? { autoMedia:!!prefs.autoMedia, autoMute:!!prefs.autoMute,
+            reduceMotion:!!prefs.reduceMotion, readAloud:!!prefs.readAloud,
+            daySkin:!!prefs.daySkin }
+        : (ps.prefs||null)
+    };
+    out.screen=(typeof currentScreen==='string' && currentScreen)
+      ? currentScreen : (prev.screen||'home');
+    var mo={};
+    mo.mode=(typeof mapMode==='string' && mapMode)? mapMode : (pm.mode||'both');
+    mo.bearing=(typeof bearing==='number' && isFinite(bearing))
+      ? bearing : (typeof pm.bearing==='number'? pm.bearing : 0);
+    var liveMap=(typeof map!=='undefined' && map && typeof map.getCenter==='function');
+    if(liveMap){
+      try {
+        var c=map.getCenter();
+        mo.lat=c.lat; mo.lng=c.lng; mo.zoom=map.getZoom();
+      } catch(e){ mo.lat=pm.lat; mo.lng=pm.lng; mo.zoom=pm.zoom; }
+    } else { mo.lat=pm.lat; mo.lng=pm.lng; mo.zoom=pm.zoom; }
+    out.map=mo;
+    if(!sessionMediaLive){
+      out.media=pmd;
+    } else {
+      var md={};
+      md.rbCat=(typeof rbCat==='string' && rbCat)? rbCat : (pmd.rbCat||'all');
+      md.source=(typeof streamSt!=='undefined' && streamSt)? 'stream' : 'phone';
+      if(typeof streamVolumePref==='number') md.streamVolume=streamVolumePref;
+      else if(typeof pmd.streamVolume==='number') md.streamVolume=pmd.streamVolume;
+      if(typeof streamSt!=='undefined' && streamSt){
+        var a=(typeof streamAudio!=='undefined')? streamAudio : null;
+        md.stream=stationSnapshot(streamSt);
+        md.streamIndex=(typeof streamIdx==='number')? streamIdx : -1;
+        md.streamList=(typeof streamList!=='undefined' && streamList)
+          ? streamList.map(stationSnapshot) : null;
+        md.streamPlaying=!!(a && !a.paused && !a.ended);
+        md.streamPositionSec=a? Math.floor(a.currentTime||0) : 0;
+        if(a) md.streamVolume=Math.round((a.volume||0)*100);
+      } else {
+        md.stream=null; md.streamIndex=-1; md.streamList=null;
+        md.streamPlaying=false; md.streamPositionSec=0;
+      }
+      /* The phone session belongs to the phone; the snapshot
+         records which track was current (and where), so the
+         session carries it — on the real phone that session
+         itself is still there on reconnect. */
+      try {
+        var bm=PhoneBridge.getMedia();
+        var q=PhoneBridge.getQueue();
+        md.phone={ title:bm.title||'', artist:bm.artist||'', app:bm.app||'',
+          isPlaying:!!bm.isPlaying, positionSec:bm.positionSec||0,
+          durationSec:bm.durationSec||0,
+          queueIndex:(q && typeof q.index==='number')? q.index : -1 };
+        var v=PhoneBridge.getVolume();
+        md.phoneVolume=(typeof v==='number')? v
+          : (typeof pmd.phoneVolume==='number'? pmd.phoneVolume : null);
+      } catch(e){
+        md.phone=pmd.phone||null;
+        md.phoneVolume=(typeof pmd.phoneVolume==='number')? pmd.phoneVolume : null;
+      }
+      out.media=md;
+    }
+    return out;
+  }
+  function saveSession(){
+    if(sessionRestoring) return;
+    try {
+      var data=collectSession();
+      savedSession=data;
+      localStorage.setItem(SESSION_KEY, JSON.stringify(data));
+    } catch(e){}
+  }
+  /* Debounced save for continuous changes (map moves, bearing,
+     playback position): the save lands just after the change
+     settles, reading the live state at that moment. */
+  function saveSessionSoon(){
+    if(sessionSaveTimer) clearTimeout(sessionSaveTimer);
+    sessionSaveTimer=setTimeout(function(){ sessionSaveTimer=null; saveSession(); }, 600);
+  }
+  window.addEventListener('beforeunload', function(){ saveSession(); });
+  document.addEventListener('visibilitychange', function(){ if(document.hidden) saveSession(); });
+
   /* ---------- Stage scaling: FIXED size, validated fit ----------
      The dashboard is drawn once at 1920x960 (the car display) and
      the stage size NEVER changes — exactly like the approved
@@ -2165,11 +2321,19 @@ body.rail-labels .test-panel{ left:324px; }
       return [];
     },
     _push: function(kind){
-      if (kind === "media"){ renderMediaFromBridge(); maybeAutoOpenMedia(); }
+      if (kind === "media"){ renderMediaFromBridge(); maybeAutoOpenMedia(); saveSessionSoon(); }
       if (kind === "status"){ renderPhoneStatus(); if(!$('statusScreen').hidden) renderStatusScreen(); }
       if (kind === "notifications"){ if(!$('alertsScreen').hidden) renderAlerts(); }
     }
   };
+
+  /* Restore the saved phone media volume: the phone session is
+     the phone's own, but its volume is a level the driver chose
+     here, so the dashboard puts it back on load. */
+  (function(){
+    var pv=savedMediaState().phoneVolume;
+    if(typeof pv==='number'){ try { PhoneBridge.setVolume(pv); } catch(e){} }
+  })();
 
   /* ---------- Rail: screen list + user menu order ---------- */
   var SCREEN_DEFS={
@@ -2196,8 +2360,14 @@ body.rail-labels .test-panel{ left:324px; }
      restored here, in the middle, as approved.) */
   var DEFAULT_ORDER=['home','nav','media','phone','weather','nearby','apps','radio','alerts','voice','calendar','status'];
   var PINNED_LAST='settings';
-  var menuOrder=DEFAULT_ORDER.slice();
-  var currentScreen='home';
+  /* Menu order and the last open screen come back from the
+     saved session (see the persistence section): a reload
+     resumes exactly where the driver left off. */
+  var menuOrder=validMenuOrder(savedSettings().menuOrder) || DEFAULT_ORDER.slice();
+  var currentScreen=(function(){
+    var s=savedSession && savedSession.screen;
+    return (s && SCREEN_DEFS[s])? s : 'home';
+  })();
   var rail=$('rail');
   var more=document.createElement('div'); more.className='rail-more'; more.innerHTML='+<span>&nbsp;Add a screen…</span>'; rail.appendChild(more);
   var testBtn=document.createElement('button'); testBtn.type='button'; testBtn.className='rail-test';
@@ -2227,6 +2397,7 @@ body.rail-labels .test-panel{ left:324px; }
       var on=b.dataset.goto===id; b.classList.toggle('on', on);
       if(on) b.setAttribute('aria-current','page'); else b.removeAttribute('aria-current');
     });
+    saveSessionSoon();
   }
   /* Scroll cue: visible slim scrollbar (CSS) + fade/chevron hint while
      more items sit below the rail's fold. */
@@ -2604,6 +2775,7 @@ body.rail-labels .test-panel{ left:324px; }
     $('tpRailIcons').classList.toggle('on', railMode==='icons');
     $('tpRailLabels').classList.toggle('on', railMode==='labels');
     syncSettingsUI();
+    saveSession();
     updateRailHint();
     /* The GNav frame's left inset follows the rail width (see
        fit()), so a rail-style change re-insets it at once, GNav
@@ -2621,6 +2793,7 @@ body.rail-labels .test-panel{ left:324px; }
     });
     syncSettingsUI();
     syncRouteColor();
+    saveSession();
   }
   $('tpRailIcons').addEventListener('click', function(){ setRailMode('icons'); });
   $('tpRailLabels').addEventListener('click', function(){ setRailMode('labels'); });
@@ -2629,7 +2802,8 @@ body.rail-labels .test-panel{ left:324px; }
   });
   $('tpClose').addEventListener('click', function(){ $('testPanel').hidden=true; });
   $('tpClearRoute').addEventListener('click', function(){ clearRoute(); $('testPanel').hidden=true; toast('Route cleared'); });
-  setRailMode('icons'); setAccent('green');
+  setRailMode(savedSettings().railMode||'icons'); setAccent(savedSettings().accent||'green');
+  sessionRestoring=false;
 
   /* ---------- Menu order editor: drag rows to reorder the rail ----------
      Pointer-based dragging (works with touch and mouse — HTML5
@@ -2684,6 +2858,7 @@ body.rail-labels .test-panel{ left:324px; }
     menuOrder=ids;
     buildRail();
     buildMenuOrderList();
+    saveSession();
   }
   function attachMoDrag(row, listEl){
     var handle=row.querySelector('.mo-handle');
@@ -2762,12 +2937,14 @@ body.rail-labels .test-panel{ left:324px; }
   $('tpResetOrder').addEventListener('click', function(){
     menuOrder=DEFAULT_ORDER.slice();
     buildRail(); buildMenuOrderList();
+    saveSession();
     toast('Menu order reset');
   });
   var setResetBtn=$('setResetOrder');
   if(setResetBtn) setResetBtn.addEventListener('click', function(){
     menuOrder=DEFAULT_ORDER.slice();
     buildRail(); buildMenuOrderList();
+    saveSession();
     toast('Menu order reset');
   });
   buildMenuOrderList();
@@ -3163,6 +3340,7 @@ body.rail-labels .test-panel{ left:324px; }
     var v=parseInt(this.value, 10)||0;
     $('msVolPct').textContent=v+'%';
     PhoneBridge.setVolume(v);
+    saveSessionSoon();
   });
   $('msVol').addEventListener('pointerdown', function(){ volBusy=true; });
   $('msVol').addEventListener('change', function(){ volBusy=false; renderVolume(); });
@@ -3364,11 +3542,17 @@ body.rail-labels .test-panel{ left:324px; }
   var map=null, mapReady=false, routeGroup=null, routeMainLine=null;
   var locGroup=null, locMarker=null, locHalo=null;
   var roadBase=null, roadRef=null, satBase=null, satRoads=null, placesRef=null;
-  var mapMode='both'; /* Both is the default view (Naomi's pick) */
+  /* Both is the default view (Naomi's pick); a saved session's
+     mode wins over the default. */
+  var mapMode=(['road','sat','both'].indexOf(savedMapState().mode)>=0)
+    ? savedMapState().mode : 'both';
   var MAP_MODE_NAMES={ road:'Road', sat:'Satellite', both:'Both' };
-  var bearing=0; /* map rotation, degrees clockwise from north-up;
-     declared here because initMap() runs before the rotation
-     section below and already syncs handlers from it */
+  var bearing=(typeof savedMapState().bearing==='number' && isFinite(savedMapState().bearing))
+    ? ((savedMapState().bearing%360)+360)%360 : 0;
+  /* map rotation, degrees clockwise from north-up; declared here
+     because initMap() runs before the rotation section below and
+     already syncs handlers from it. A saved bearing is restored
+     with the rest of the map state. */
   function accentColor(){
     var v=getComputedStyle(document.documentElement).getPropertyValue('--grn').trim();
     return v || '#2fbf9a';
@@ -3392,6 +3576,7 @@ body.rail-labels .test-panel{ left:324px; }
       b.setAttribute('aria-selected', String(on));
     });
     var lbl=$('mcModeLbl'); if(lbl) lbl.textContent=MAP_MODE_NAMES[mode];
+    saveSessionSoon();
     if(!map) return;
     [roadBase, roadRef, satBase, satRoads, placesRef].forEach(function(l){ if(l && map.hasLayer(l)) map.removeLayer(l); });
     if(mode==='road'){
@@ -3450,6 +3635,8 @@ body.rail-labels .test-panel{ left:324px; }
   function initMap(){
     setMapStatus('loading');
     if(typeof L==='undefined'){ setMapStatus('failed'); return; }
+    var prevView=null;
+    if(map){ try { var pc=map.getCenter(); prevView={ center:[pc.lat, pc.lng], zoom:map.getZoom() }; } catch(e){} }
     if(map){ try { map.remove(); } catch(e){} map=null; routeGroup=null; routeMainLine=null; locGroup=null; locMarker=null; locHalo=null; placesRef=null; }
     mapReady=false;
     var tilesLoaded=0, tileErrors=0;
@@ -3518,12 +3705,27 @@ body.rail-labels .test-panel{ left:324px; }
       /* min/maxZoom fence every zoom path (buttons, wheel, flyTo,
          the pinch commit) to the range the tile layers serve, so
          the map can never be zoomed onto a level with no tiles. */
+      /* First load resumes the saved view (centre + zoom) when
+         the last session left one; a Retry keeps the view the
+         map already had; only a first-ever load starts on the
+         city overview (z11 — see the note above). */
+      var initView=prevView;
+      if(!initView){
+        var sm=savedMapState();
+        if(typeof sm.lat==='number' && typeof sm.lng==='number' && isFinite(sm.lat) && isFinite(sm.lng))
+          initView={ center:[sm.lat, sm.lng],
+            zoom:(typeof sm.zoom==='number' && isFinite(sm.zoom))? clamp(Math.round(sm.zoom), 3, 18) : 11 };
+      }
+      if(!initView) initView={ center:HOME_LATLNG, zoom:11 };
       map=L.map('map', { zoomControl:false, attributionControl:false, touchZoom:false,
           minZoom:3, maxZoom:18 })
-        .setView(HOME_LATLNG, 11);
+        .setView(initView.center, initView.zoom);
+      map.on('moveend', saveSessionSoon);
+      map.on('zoomend', saveSessionSoon);
       routeGroup=L.layerGroup().addTo(map);
       locGroup=L.layerGroup().addTo(map);
       setBasemap(mapMode);
+      setBearing(bearing);
       syncBearingHandlers();
       updateLocMarker();
     } catch(e){ setMapStatus('failed'); return; }
@@ -3694,6 +3896,7 @@ body.rail-labels .test-panel{ left:324px; }
       ? 'Map is north up'
       : 'Map rotated '+Math.round(bearing)+' degrees — tap to reset to north');
     syncBearingHandlers();
+    saveSessionSoon();
   }
   function syncBearingHandlers(){
     if(!map) return;
@@ -4457,13 +4660,15 @@ body.rail-labels .test-panel{ left:324px; }
     if(streamAudio) return streamAudio;
     var a=new Audio();
     a.preload='auto';
-    var bv=PhoneBridge.getVolume();
-    if(bv!==null) a.volume=bv/100;
-    a.addEventListener('play', renderMediaFromBridge);
-    a.addEventListener('pause', renderMediaFromBridge);
-    a.addEventListener('ended', renderMediaFromBridge);
+    /* The stream player's own saved volume wins; the phone's
+       volume is only the first-ever default. */
+    if(typeof streamVolumePref==='number') a.volume=clamp(streamVolumePref, 0, 100)/100;
+    else { var bv=PhoneBridge.getVolume(); if(bv!==null) a.volume=bv/100; }
+    a.addEventListener('play', function(){ renderMediaFromBridge(); saveSessionSoon(); });
+    a.addEventListener('pause', function(){ renderMediaFromBridge(); saveSessionSoon(); });
+    a.addEventListener('ended', function(){ renderMediaFromBridge(); saveSessionSoon(); });
     a.addEventListener('loadedmetadata', renderMediaFromBridge);
-    a.addEventListener('playing', function(){ streamPending=false; renderMediaFromBridge(); });
+    a.addEventListener('playing', function(){ streamPending=false; renderMediaFromBridge(); saveSessionSoon(); });
     a.addEventListener('waiting', function(){ if(streamSt){ streamPending=true; renderRadioBar(); if(!$('radioScreen').hidden) renderStations(); } });
     a.addEventListener('timeupdate', function(){ if(streamSt) renderPos(); });
     a.addEventListener('error', function(){
@@ -4501,6 +4706,7 @@ body.rail-labels .test-panel{ left:324px; }
       try{ streamAudio.load(); }catch(e){}
     }
     streamSt=null; streamIdx=-1; streamPending=false; streamList=null;
+    saveSessionSoon();
   }
   function playStream(i){
     return playStreamFrom(PhoneBridge.getStations(), i);
@@ -4529,6 +4735,7 @@ body.rail-labels .test-panel{ left:324px; }
     });
     renderMediaFromBridge();
     if(!$('radioScreen').hidden) renderStations();
+    saveSession();
     return true;
   }
   function streamToggle(){
@@ -4725,7 +4932,8 @@ body.rail-labels .test-panel{ left:324px; }
      stream still steps only within the list the stream was
      started from — categories never mix, exactly as Featured,
      Cambodia and Search results never mixed before. */
-  var rbCat='all';
+  var rbCat=(['all','kh','music','news','pod'].indexOf(savedMediaState().rbCat)>=0)
+    ? savedMediaState().rbCat : 'all';
   function rbCatOf(s){
     var t=','+String((s&&s.tags)||'').toLowerCase()+',';
     if(/,(news|talk|politics|public|national|information),/.test(t)) return 'news';
@@ -4915,12 +5123,18 @@ body.rail-labels .test-panel{ left:324px; }
       .concat(out.filter(function(s){ return s.url.indexOf('https://')!==0; }));
   }
   function rbReadCache(){
-    try{
-      var raw=localStorage.getItem(RB_CACHE_KEY);
-      if(!raw) return null;
-      var data=JSON.parse(raw);
-      if(data && Array.isArray(data.stations) && data.stations.length) return data.stations;
-    }catch(e){}
+    /* The current key first; the older v1 cache (saved before
+       entries carried their directory tags) is still read as a
+       fallback, so a list saved under it is never orphaned. */
+    var keys=[RB_CACHE_KEY, 'nightmap.radiobrowser.kh.v1'];
+    for(var i=0;i<keys.length;i++){
+      try{
+        var raw=localStorage.getItem(keys[i]);
+        if(!raw) continue;
+        var data=JSON.parse(raw);
+        if(data && Array.isArray(data.stations) && data.stations.length) return data.stations;
+      }catch(e){}
+    }
     return null;
   }
   function loadKhStations(){
@@ -5037,7 +5251,12 @@ body.rail-labels .test-panel{ left:324px; }
         c.classList.toggle('on', c===ch);
       });
       renderRadioMain();
+      saveSession();
     });
+  });
+  /* The chips show the restored category, not always "All". */
+  Array.prototype.forEach.call(document.querySelectorAll('#rbChips [data-rbcat]'), function(c){
+    c.classList.toggle('on', c.getAttribute('data-rbcat')===rbCat);
   });
   /* Radio player bar transport: stream-only controls (rule 5). */
   $('rbIcon').innerHTML=IC.radio;
@@ -5055,8 +5274,58 @@ body.rail-labels .test-panel{ left:324px; }
   $('rbVol').addEventListener('input', function(){
     var v=parseInt(this.value, 10)||0;
     $('rbVolPct').textContent=v+'%';
+    streamVolumePref=v;
     if(streamAudio) streamAudio.volume=v/100;
+    saveSessionSoon();
   });
+
+  /* ---------- Restore the saved media/radio session ----------
+     The dashboard's own stream player is the dashboard's to
+     resume: the last station or podcast is loaded again at its
+     saved volume, a podcast seeks back to where it stopped, and
+     playback restarts if it was playing when the session ended
+     (a browser that refuses autoplay without a tap simply
+     leaves it loaded and paused instead). The phone's session
+     is NOT restarted from here — it belongs to the phone and
+     is still its own on reconnect; its saved snapshot only
+     records what was current. Either way the restore is
+     silent: no toast, no screen change (the last open screen
+     is resumed separately, at the end of this script). */
+  (function restoreMediaSession(){
+    var md=savedMediaState();
+    if(typeof md.streamVolume==='number') streamVolumePref=md.streamVolume;
+    if(md.source==='stream' && md.stream && md.stream.url){
+      var s=md.stream;
+      streamSt=s;
+      streamIdx=(typeof md.streamIndex==='number')? md.streamIndex : -1;
+      streamList=(Array.isArray(md.streamList) && md.streamList.length)? md.streamList : [s];
+      streamStartAt=Date.now();
+      streamPending=false;
+      var a=ensureStreamAudio();
+      if(typeof streamVolumePref==='number') a.volume=clamp(streamVolumePref, 0, 100)/100;
+      a.src=s.url;
+      var startPos=(!s.live && typeof md.streamPositionSec==='number')? md.streamPositionSec : 0;
+      if(startPos>5){
+        var seekOnce=function(){
+          try { a.currentTime=startPos; } catch(e){}
+          a.removeEventListener('loadedmetadata', seekOnce);
+        };
+        a.addEventListener('loadedmetadata', seekOnce);
+      }
+      renderMediaFromBridge();
+      if(md.streamPlaying){
+        streamPending=true;
+        renderRadioBar();
+        var p=a.play();
+        if(p && p.catch) p.catch(function(){
+          streamPending=false;
+          renderMediaFromBridge();
+        });
+      }
+    }
+    sessionMediaLive=true;
+    saveSessionSoon();
+  })();
 
   /* ---------- Notifications screen ----------
      The phone's notifications, mirrored once (bridge
@@ -5248,11 +5517,22 @@ body.rail-labels .test-panel{ left:324px; }
      The prototype's preferences, wired to the same machinery as
      the test panel: rail style and app colour call the shared
      setters (both UIs stay in sync via syncSettingsUI), the menu
-     order editor is the shared one, and the toggles are session
-     preferences — Reduce motion and Open Media automatically
+     order editor is the shared one, and the toggles are saved
+     preferences (nightmap.session.v1) — Reduce motion and Open Media automatically
      actually take effect; Day skin is not in this build and says
      so instead of pretending. */
   var prefs={ autoMedia:false, autoMute:false, reduceMotion:false, readAloud:false, daySkin:false };
+  (function(){
+    var sp=savedSettings().prefs;
+    if(sp) Object.keys(prefs).forEach(function(k){ if(typeof sp[k]==='boolean') prefs[k]=sp[k]; });
+  })();
+  function applyPrefsUI(){
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pref]'), function(row){
+      row.setAttribute('aria-pressed', String(!!prefs[row.getAttribute('data-pref')]));
+    });
+    document.body.classList.toggle('reduce-motion', !!prefs.reduceMotion);
+  }
+  applyPrefsUI();
   var lastMediaTitle='';
   function maybeAutoOpenMedia(){
     var m=PhoneBridge.getMedia();
@@ -5277,6 +5557,7 @@ body.rail-labels .test-panel{ left:324px; }
   function showSettings(){
     $('settingsScreen').hidden=false;
     syncSettingsUI();
+    applyPrefsUI();
     buildMenuOrderList();
   }
   $('setRailIcons').addEventListener('click', function(){ setRailMode('icons'); });
@@ -5294,6 +5575,7 @@ body.rail-labels .test-panel{ left:324px; }
       }
       prefs[key]=on;
       row.setAttribute('aria-pressed', String(on));
+      saveSession();
       if(key==='reduceMotion') document.body.classList.toggle('reduce-motion', on);
       if(key==='autoMedia' && on) lastMediaTitle=(PhoneBridge.getMedia().title||'');
     });
@@ -5303,7 +5585,9 @@ body.rail-labels .test-panel{ left:324px; }
   window.NightMapTest={ wxKeyFor:wxKeyFor, WMO:WMO, setRailMode:setRailMode, setAccent:setAccent,
     clearRoute:clearRoute, isMapReady:function(){ return mapReady; },
     getMenuOrder:function(){ return menuOrder.slice(); },
-    setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); },
+    setMenuOrder:function(ids){ menuOrder=ids.slice(); buildRail(); buildMenuOrderList(); saveSession(); },
+    sessionSaved:function(){ try { return JSON.parse(localStorage.getItem('nightmap.session.v1')||'null'); } catch(e){ return null; } },
+    saveSessionNow:saveSession,
     mapMode:function(){ return mapMode; }, setBasemap:setBasemap, centerMap:centerOnLocation,
     openGNav:showGNav, gnavSearch:gnavSearch,
     gnavFrameSrc:function(){ var f=$('gnavFrame'); return f? (f.getAttribute('src')||'') : ''; },
@@ -5368,6 +5652,14 @@ body.rail-labels .test-panel{ left:324px; }
     mapStatus:function(){ return mapStatus; }, retryMap:initMap,
     mapCenter:function(){ if(!(mapReady && map)) return null; var c=map.getCenter(); return [c.lng, c.lat]; },
     isRouteActive:function(){ return routeActive; } };
+
+  /* Resume on the screen the driver left open — silently, the
+     same onRailTap path a tap would take. Home is the resting
+     state closeAllScreens() already left behind. */
+  (function(){
+    var s=(savedSession && savedSession.screen) || 'home';
+    if(s!=='home' && SCREEN_DEFS[s]) onRailTap(s, SCREEN_DEFS[s].name);
+  })();
 
   fit();
 })();
