@@ -454,3 +454,33 @@
   Honest limit: audible playback itself couldn't be exercised in the
   sandbox (jsdom can't decode audio, external hosts blocked) — streams
   verified at HTTP level; Naomi's phone is the final sound check.
+
+## 2026-11-29 — v0.7.1 (Radio and phone music are separate screens)
+
+- Radio & Podcasts and phone music are now two clearly separate play
+  screens. Diagnosis of "not working again": the two NPR podcast
+  episodes were linked through signed Spotify-prefix
+  (prfx.byspotify.com) URLs that expire — they now use the direct
+  Simplecast episode URLs (verified live, HTTP 206 audio/mpeg). Live
+  stations re-verified with browser-style requests: SomaFM Groove
+  Salad and Fluid return 200 audio/mpeg, BBC World Service returns
+  200 audio/mpeg to a real GET / Range request (it only refuses HEAD
+  and bounded-range probes, which is why it looked dead).
+- The Radio screen now has its own player bar: tapping a station or
+  episode plays it and stays on the Radio screen, showing the title, a
+  LIVE/PODCAST badge, a "Connecting..." state while the stream buffers,
+  Prev/Play-Pause/Next station, a Stop button, episode progress with
+  seek, and a stream-only volume slider; tapping the loaded station's
+  row pauses/resumes it.
+- The Media screen is now the phone music's screen only: its track,
+  progress, transport, queue, and volume always read and drive the
+  phone session, and while a stream owns the sound a banner names it
+  ("Radio — Podcast is playing: ...") with Open Radio & Podcasts and
+  Stop buttons. The Home pill still follows whichever source is
+  current and is labelled accordingly, and tapping it now opens the
+  screen that owns that source. One-source-at-a-time rules unchanged:
+  starting a station pauses the phone, and starting phone music
+  (queue tap or the Media screen's Play) stops the stream.
+- Test: 37/37 + 8/8 harness assertions pass. Honest limit: audible
+  playback itself can't be exercised in the sandbox — streams verified
+  at HTTP level; Naomi's phone is the final sound check.
