@@ -870,10 +870,13 @@ body.rail-labels .fs-inner{ padding-left:330px; }
 .rb-vol{ width:300px; flex:none; padding:0; }
 .rb-prog{ width:100%; }
 
-/* Radio directory (Radio Browser): a search box fixed above the
-   scrolling lists, then headed sections — Cambodia (live from the
-   directory), Featured (the curated bridge stations) and, while a
-   query is typed, Search results in place of both. */
+/* Radio directory (Radio Browser): a search box and category
+   chips fixed above the scrolling lists, then headed sections
+   for the chosen category — All keeps Cambodia (live from the
+   directory) over Featured (the curated bridge stations); the
+   Cambodia / Music / News & Talk / Podcasts chips regroup the
+   same stations — and, while a query is typed, Search results
+   in place of them all. */
 .rb-search{ flex:none; display:flex; align-items:center; gap:16px; margin-bottom:24px;
   background:var(--card); border:1px solid var(--line-soft); border-radius:16px; padding:16px 22px; }
 .rb-search .rs-ic{ flex:none; display:flex; color:var(--mut); }
@@ -1467,12 +1470,15 @@ body.rail-labels .test-panel{ left:324px; }
         </div>
       </section>
 
-      <!-- Radio & Podcasts screen: three headed lists — Cambodia
-           stations live from the Radio Browser directory (open,
-           keyless API, fetched client-side with mirror fallback
-           and a saved-list cache), the Featured stations/episodes
-           from the phone (bridge getStations extension), and
-           Search results while a query is typed. Every entry has
+      <!-- Radio & Podcasts screen: category chips (All, Cambodia,
+           Music, News & Talk, Podcasts) over headed lists —
+           Cambodia stations live from the Radio Browser directory
+           (open, keyless API, fetched client-side with mirror
+           fallback and a saved-list cache), split by their
+           directory tags into Music / News & Talk / More stations,
+           the Featured stations/episodes from the phone (bridge
+           getStations extension), and Search results while a
+           query is typed. Every entry has
            a real stream url. Tapping one plays it in the dashboard's own
            stream player (real sound) and the player bar below —
            radio's OWN play screen — shows and controls it. Radio
@@ -1529,17 +1535,19 @@ body.rail-labels .test-panel{ left:324px; }
             <input type="text" id="rbSearch" placeholder="Search stations — a name, a city, jazz…" aria-label="Search radio stations" autocomplete="off">
             <button type="button" class="rb-search-clear" id="rbSearchClear" hidden>Clear</button>
           </div>
+          <div class="chip-row" id="rbChips" role="group" aria-label="Radio category">
+            <button type="button" class="fchip on" data-rbcat="all">All</button>
+            <button type="button" class="fchip" data-rbcat="kh">Cambodia</button>
+            <button type="button" class="fchip" data-rbcat="music">Music</button>
+            <button type="button" class="fchip" data-rbcat="news">News &amp; Talk</button>
+            <button type="button" class="fchip" data-rbcat="pod">Podcasts</button>
+          </div>
           <div class="fs-scroll">
             <div id="rbSearchWrap" hidden>
               <div class="list-head">Search results <span class="lh-note" id="rbSearchNote"></span></div>
               <div class="prow-list" id="rbSearchList"></div>
             </div>
-            <div id="rbMainWrap">
-              <div class="list-head">Cambodia <span class="lh-note" id="rbKhNote"></span></div>
-              <div class="prow-list" id="rbKhList"></div>
-              <div class="list-head">Featured</div>
-              <div class="prow-list" id="radioList"></div>
-            </div>
+            <div id="rbMainWrap"></div>
           </div>
         </div>
       </section>
@@ -4632,8 +4640,8 @@ body.rail-labels .test-panel{ left:324px; }
     if(s.url && streamSt.url) return s.url===streamSt.url;
     return s.title===streamSt.title;
   }
-  /* One row builder + binder for all three radio lists
-     (Featured, Cambodia, Search results) so every list shows
+  /* One row builder + binder for every radio list (Featured,
+     Cambodia, the category sections, Search results) so every list shows
      the same Playing / Paused / Connecting… state for the
      loaded stream and every row plays the same way: a row
      with a stream url plays it in the shared audio element
@@ -4661,6 +4669,16 @@ body.rail-labels .test-panel{ left:324px; }
     });
     return html;
   }
+  /* A url-less row asks the phone to play it by its index in
+     the FEATURED list — category sections hold subsets and
+     regroupings of that list, so the row's own index is not
+     the bridge index; resolve it by title instead. */
+  function featuredIndexOf(s){
+    if(!s) return -1;
+    var feat=PhoneBridge.getStations();
+    for(var i=0;i<feat.length;i++){ if(feat[i].title===s.title) return i; }
+    return -1;
+  }
   function bindStationRows(box, attr, list, bridgeFallback){
     Array.prototype.forEach.call(box.querySelectorAll('[data-'+attr+']'), function(b){
       b.addEventListener('click', function(){
@@ -4671,28 +4689,141 @@ body.rail-labels .test-panel{ left:324px; }
           playStreamFrom(list, i);
           return;
         }
-        if(bridgeFallback && PhoneBridge.playStation(i)){
-          queueSig='';
-          setTimeout(function(){ closeAllScreens(); showMedia(); markRail('media'); }, 150);
-        } else {
-          toast('The phone can\'t start that station from here');
+        if(bridgeFallback){
+          var fi=featuredIndexOf(s);
+          if(fi>=0 && PhoneBridge.playStation(fi)){
+            queueSig='';
+            setTimeout(function(){ closeAllScreens(); showMedia(); markRail('media'); }, 150);
+            return;
+          }
         }
+        toast('The phone can\'t start that station from here');
       });
     });
   }
   function renderStations(){
-    var list=PhoneBridge.getStations();
-    var box=$('radioList');
-    if(!list.length){
-      box.innerHTML='<div class="fs-empty">The phone is not offering any stations or podcasts in this test.</div>';
-    } else {
-      box.innerHTML=stationRowsHtml(list, 'station');
-      bindStationRows(box, 'station', list, true);
-    }
-    /* The directory lists ride the same refresh so their rows
-       show the loaded stream's state too. */
-    renderKhStations();
+    renderRadioMain();
+    /* Search results ride the same refresh so their rows show
+       the loaded stream's state too. */
     renderSearchResults();
+  }
+
+  /* ---------- Radio categories ----------
+     The chip row over the lists (All / Cambodia / Music /
+     News & Talk / Podcasts) regroups the SAME stations — no
+     station is fetched twice and none is invented. Cambodia
+     stations are classified from their Radio Browser tags
+     (rbCatOf): news / talk / politics / public / national ->
+     News & Talk; music / pop / entertainment / family / folk
+     -> Music; anything else -> More stations. Featured items
+     are classified by kind (featCat): podcast episodes ->
+     Podcasts, the BBC / news streams -> News & Talk, the rest
+     of the live stations -> Music. All keeps the original two
+     sections — Cambodia (the KH stations, featured first on
+     the screen) over Featured. Each section's rows are bound
+     with that section's own list, so Next / Prev during a
+     stream still steps only within the list the stream was
+     started from — categories never mix, exactly as Featured,
+     Cambodia and Search results never mixed before. */
+  var rbCat='all';
+  function rbCatOf(s){
+    var t=','+String((s&&s.tags)||'').toLowerCase()+',';
+    if(/,(news|talk|politics|public|national|information),/.test(t)) return 'news';
+    if(/,(music|pop|entertainment|family|folk|hits|dance|variety),/.test(t)) return 'music';
+    return 'general';
+  }
+  function featCat(s){
+    if(!s.live) return 'pod';
+    var t=((s.title||'')+' '+(s.sub||'')).toLowerCase();
+    if(t.indexOf('news')>=0 || t.indexOf('bbc')>=0) return 'news';
+    return 'music';
+  }
+  function khNoteText(){
+    if(rbKhState==='loading') return 'Loading…';
+    if(rbKhState==='ok') return khList.length? khList.length+' stations · Radio Browser' : '';
+    if(rbKhState==='cached') return 'Directory unavailable — showing saved stations';
+    return '';
+  }
+  function khEmptyHtml(){
+    if(rbKhState==='ok') return '<div class="fs-empty">No Cambodia stations in the directory right now.</div>';
+    if(rbKhState==='error') return '<div class="fs-empty">The Cambodia directory is unavailable right now — Featured stations below still work.</div>';
+    if(rbKhState==='cached') return '';
+    return '<div class="fs-empty">Loading Cambodia stations from Radio Browser…</div>';
+  }
+  function catEmptyHtml(msg){
+    if(rbKhState==='loading' || rbKhState==='idle')
+      return '<div class="fs-empty">Loading stations…</div>';
+    return '<div class="fs-empty">'+msg+'</div>';
+  }
+  function radioSections(){
+    var feat=PhoneBridge.getStations();
+    var featMusic=[], featNews=[], featPod=[];
+    feat.forEach(function(s){
+      var c=featCat(s);
+      if(c==='music') featMusic.push(s); else if(c==='news') featNews.push(s); else featPod.push(s);
+    });
+    var khMusic=[], khNews=[], khGen=[];
+    khList.forEach(function(s){
+      var c=rbCatOf(s);
+      if(c==='music') khMusic.push(s); else if(c==='news') khNews.push(s); else khGen.push(s);
+    });
+    var note=khNoteText();
+    var secs=[];
+    if(rbCat==='kh'){
+      if(!khList.length){
+        secs.push({ title:'Cambodia', note:note, noteId:true, groups:[], empty:khEmptyHtml() });
+      } else {
+        secs.push({ title:'Cambodia — Music', note:note, noteId:true,
+          groups:[{ list:khMusic, attr:'khm' }],
+          empty:'<div class="fs-empty">No Cambodian music stations in the directory right now.</div>' });
+        secs.push({ title:'Cambodia — News & Talk',
+          groups:[{ list:khNews, attr:'khn' }],
+          empty:'<div class="fs-empty">No Cambodian news or talk stations in the directory right now.</div>' });
+        secs.push({ title:'Cambodia — More stations',
+          groups:[{ list:khGen, attr:'khg' }],
+          empty:'<div class="fs-empty">No more Cambodian stations in the directory right now.</div>' });
+      }
+    } else if(rbCat==='music'){
+      secs.push({ title:'Music',
+        groups:[{ list:featMusic, attr:'fmus', fb:true }, { list:khMusic, attr:'kmus' }],
+        empty:catEmptyHtml('No music stations available right now.') });
+    } else if(rbCat==='news'){
+      secs.push({ title:'News & Talk',
+        groups:[{ list:featNews, attr:'fnews', fb:true }, { list:khNews, attr:'knews' }],
+        empty:catEmptyHtml('No news or talk stations available right now.') });
+    } else if(rbCat==='pod'){
+      secs.push({ title:'Podcasts',
+        groups:[{ list:featPod, attr:'fpod', fb:true }],
+        empty:'<div class="fs-empty">No podcast episodes from the phone right now.</div>' });
+    } else {
+      secs.push({ title:'Cambodia', note:note, noteId:true,
+        groups:[{ list:khList, attr:'kh' }], empty:khEmptyHtml() });
+      secs.push({ title:'Featured',
+        groups:[{ list:feat, attr:'station', fb:true }],
+        empty:'<div class="fs-empty">The phone is not offering any stations or podcasts in this test.</div>' });
+    }
+    return secs;
+  }
+  function renderRadioMain(){
+    var wrap=$('rbMainWrap'); if(!wrap) return;
+    var secs=radioSections();
+    var html='';
+    secs.forEach(function(sec){
+      html+='<div class="list-head">'+esc(sec.title)
+        +(sec.noteId? ' <span class="lh-note" id="rbKhNote">'+esc(sec.note||'')+'</span>'
+                    : (sec.note? ' <span class="lh-note">'+esc(sec.note)+'</span>' : ''))
+        +'</div><div class="prow-list">';
+      var rows='';
+      sec.groups.forEach(function(g){ rows+=stationRowsHtml(g.list, g.attr); });
+      html+=rows || (sec.empty||'');
+      html+='</div>';
+    });
+    wrap.innerHTML=html;
+    secs.forEach(function(sec){
+      sec.groups.forEach(function(g){
+        if(g.list.length) bindStationRows(wrap, g.attr, g.list, !!g.fb);
+      });
+    });
   }
 
   /* ---------- Radio Browser directory (Cambodia + search) ----------
@@ -4711,8 +4842,11 @@ body.rail-labels .test-panel{ left:324px; }
      saved list and says so, instead of going empty. Bayon
      Radio is NOT in Radio Browser — no entry is invented for
      it; if it ever appears in the directory it will show up
-     here on its own. */
-  var RB_CACHE_KEY='nightmap.radiobrowser.kh.v1';
+     here on its own. Each station's directory tags are kept
+     (tags) so the category chips can split Cambodia into
+     Music / News & Talk / More stations (rbCatOf); the cache
+     key moved to v2 because cached entries now carry them. */
+  var RB_CACHE_KEY='nightmap.radiobrowser.kh.v2';
   var khList=[], rbKhState='idle'; /* idle | loading | ok | cached | error */
   var rbBase=null, rbBases=null;
   var rbSearchList=[], rbSearchScope='', rbSearchState='idle'; /* idle | loading | ok | error */
@@ -4767,7 +4901,7 @@ body.rail-labels .test-panel{ left:324px; }
     if(lang) bits.push(lang.charAt(0).toUpperCase()+lang.slice(1));
     if(st.codec) bits.push(st.codec);
     if(st.bitrate) bits.push(st.bitrate+' kbps');
-    return { title:st.name, sub:bits.join(' · ')||'Radio Browser', live:true, durationSec:0, url:st.url_resolved };
+    return { title:st.name, sub:bits.join(' · ')||'Radio Browser', live:true, durationSec:0, url:st.url_resolved, tags:String(st.tags||'') };
   }
   function rbCleanList(arr){
     var seen={}, out=[];
@@ -4813,29 +4947,14 @@ body.rail-labels .test-panel{ left:324px; }
       renderKhStations();
     });
   }
-  function renderKhStations(){
-    var box=$('rbKhList'); if(!box) return;
-    var note=$('rbKhNote');
-    if(rbKhState==='loading'){
-      note.textContent='Loading…';
-      box.innerHTML=khList.length? stationRowsHtml(khList, 'kh')
-        : '<div class="fs-empty">Loading Cambodia stations from Radio Browser…</div>';
-    } else if(rbKhState==='ok'){
-      note.textContent=khList.length? khList.length+' stations · Radio Browser' : '';
-      box.innerHTML=khList.length? stationRowsHtml(khList, 'kh')
-        : '<div class="fs-empty">No Cambodia stations in the directory right now.</div>';
-    } else if(rbKhState==='cached'){
-      note.textContent='Directory unavailable — showing saved stations';
-      box.innerHTML=stationRowsHtml(khList, 'kh');
-    } else if(rbKhState==='error'){
-      note.textContent='';
-      box.innerHTML='<div class="fs-empty">The Cambodia directory is unavailable right now — Featured stations below still work.</div>';
-    } else {
-      note.textContent='';
-      box.innerHTML='<div class="fs-empty">Loading Cambodia stations from Radio Browser…</div>';
-    }
-    if(khList.length) bindStationRows(box, 'kh', khList, false);
-  }
+  /* The Cambodia list renders as part of the category
+     sections (renderRadioMain): in All it is the Cambodia
+     section, in the Cambodia category it is split by tags
+     into Music / News & Talk / More stations, and its
+     stations also join the Music and News & Talk categories.
+     The heading note and the loading / cached / error empty
+     states live in khNoteText / khEmptyHtml there. */
+  function renderKhStations(){ renderRadioMain(); }
   /* Search: debounced. Cambodia is searched first; only when
      nothing in Cambodia matches does the same query run
      against the whole directory, and the heading says which.
@@ -4907,6 +5026,18 @@ body.rail-labels .test-panel{ left:324px; }
   $('rbSearchClear').addEventListener('click', function(){
     $('rbSearch').value='';
     onRbSearchInput();
+  });
+  /* Category chips: regroup the sections (radioSections) —
+     the loaded stream, the player bar and the search are
+     untouched; only the lists below re-render. */
+  Array.prototype.forEach.call(document.querySelectorAll('#rbChips [data-rbcat]'), function(ch){
+    ch.addEventListener('click', function(){
+      rbCat=ch.getAttribute('data-rbcat');
+      Array.prototype.forEach.call(document.querySelectorAll('#rbChips [data-rbcat]'), function(c){
+        c.classList.toggle('on', c===ch);
+      });
+      renderRadioMain();
+    });
   });
   /* Radio player bar transport: stream-only controls (rule 5). */
   $('rbIcon').innerHTML=IC.radio;
@@ -5188,12 +5319,16 @@ body.rail-labels .test-panel{ left:324px; }
     screenOpen:function(id){ var ids={ nav:'gnavScreen', media:'mediaScreen', phone:'phoneScreen', weather:'weatherScreen', apps:'appsScreen', nearby:'nearbyScreen', radio:'radioScreen', alerts:'alertsScreen', voice:'voiceScreen', calendar:'calendarScreen', status:'statusScreen', settings:'settingsScreen' }; var el=$(ids[id]||''); return el? !el.hidden : false; },
     appsOpen:appsOpen, appsCurrent:function(){ return appsCurrent; },
     stationsLen:function(){ return PhoneBridge.getStations().length; },
-    tapStation:function(i){ var b=$('radioList').querySelector('[data-station="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    tapStation:function(i){ var w=$('rbMainWrap'); var b=w? w.querySelector('[data-station="'+i+'"]') : null; if(b){ b.click(); return true; } return false; },
+    radioCat:function(){ return rbCat; },
+    tapRadioCat:function(c){ var b=document.querySelector('#rbChips [data-rbcat="'+c+'"]'); if(b){ b.click(); return true; } return false; },
+    radioHeads:function(){ return Array.prototype.map.call(document.querySelectorAll('#rbMainWrap .list-head'), function(h){ return h.textContent.replace(/\s+/g, ' ').trim(); }); },
     khLen:function(){ return khList.length; },
     khState:function(){ return rbKhState; },
     khNote:function(){ var n=$('rbKhNote'); return n? n.textContent : ''; },
     khStations:function(){ return khList.map(function(s){ return { title:s.title, sub:s.sub, url:s.url }; }); },
-    tapKh:function(i){ var b=$('rbKhList').querySelector('[data-kh="'+i+'"]'); if(b){ b.click(); return true; } return false; },
+    khCats:function(){ return khList.map(function(s){ return rbCatOf(s); }); },
+    tapKh:function(i){ var w=$('rbMainWrap'); var b=w? w.querySelector('[data-kh="'+i+'"]') : null; if(b){ b.click(); return true; } return false; },
     reloadKh:loadKhStations,
     setSearch:function(q){ var el=$('rbSearch'); el.value=q; el.dispatchEvent(new Event('input')); },
     searchState:function(){ return rbSearchState; },

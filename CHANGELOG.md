@@ -510,3 +510,24 @@
   still can't be exercised in the sandbox — streams play through the
   same shared audio element and focus rules already proven for
   Featured stations.
+
+## 2026-11-29 — v0.7.3 (Radio separated by categories)
+
+- The Radio & Podcasts screen is now organized by categories. A chip
+  row under the search box — All · Cambodia · Music · News & Talk ·
+  Podcasts — regroups the same stations: All keeps the familiar
+  Cambodia section (the KH stations from Radio Browser, shown first)
+  over Featured; the Cambodia chip splits the KH stations by their
+  directory tags into Cambodia — Music (Hang Meas, Pop Radio 21,
+  Family FM, Sweet FM), Cambodia — News & Talk (Phnom Penh Radio FM
+  103, RNK FM 96, LDP Radio) and Cambodia — More stations; Music mixes
+  the Featured music stations with KH music stations, News & Talk
+  pairs BBC World Service with the KH news/talk stations, and Podcasts
+  holds the episodes.
+- Playback is unchanged: tapping any row plays it in the Radio
+  screen's own player under the same one-source-at-a-time rules, and
+  Next/Prev steps only within the list the stream started from.
+- Test: 37-assertion jsdom harness passes. Audible playback still
+  can't be exercised in the sandbox — streams were already verified
+  at HTTP level in prior builds; Naomi's phone is the final sound
+  check.
