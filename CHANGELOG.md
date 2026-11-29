@@ -166,3 +166,49 @@
   plus a "Back to Home" button; tapping Home or any other rail item also
   closes it. Home and its own map are untouched. Nothing is requested from
   Google until GNav is first opened.
+
+## 2026-11-29 — v0.5.0 (mock bridge move, two-finger rotation, Media/Phone/Messages screens)
+
+- MOCK BRIDGE strip no longer overlaps the "Where to?" search box — docked
+  under the clock/weather cluster at the top right, clear of the search
+  pill in both rail styles.
+- Map rotation is now a free two-finger twist (Google Maps style): two
+  fingers rotate the map to any angle and pinch-zoom together, one finger
+  still pans, compass needle follows the bearing with a tap back to
+  north-up; the old 15-degree rotate buttons are gone.
+- Next three menus after Home and GNav are now real screens instead of
+  "coming later" toasts: Media (now-playing with album art, One UI progress
+  bar, Previous/Play-Pause/Next, tappable queue), Phone (recent calls list
+  plus a working dial pad), Messages (thread list with unread badges, chat
+  bubbles, compose box that sends through the bridge and gets a mock reply).
+- Test: audit passed with no console errors, no broken assets, 0px mobile
+  overflow. Media/Phone/Messages screens probed on phone and desktop
+  widths; dial pad 1-2-3 shows "123"; a sent message appeared in its
+  thread preview. Two-finger twist could NOT be exercised by the click-only
+  probe — verified from source + test hooks (NightMapTest.testPtr), needs
+  Naomi to try the actual twist on her phone. Queue/calls/messages are
+  mock-bridge test data; Phone Call button honestly toasts that dialling
+  isn't available in this test build.
+
+## 2026-11-29 — v0.5.1 (pinch-zoom black screen fix, Messages removed, Weather screen)
+
+- Pinch-zoom black screen fixed (two-finger pinch zoom now keeps rendering
+  map tiles at every zoom level).
+- Messages removed entirely: no rail item, no menu-order editor entry, no
+  screen, no page-side messaging code. Apps & Web also out of the rail/
+  editor. Default rail is now Home, GNav, Media, Phone, Weather, Nearby
+  Places, Radio & Podcasts, Notifications, Voice, Calendar, Phone Status,
+  with Settings pinned last.
+- Weather is now a real screen: current condition over its Phnom Penh photo
+  background (all 10 backgrounds, day/night from Open-Meteo weather_code +
+  is_day), feels-like/humidity/wind, next 12 hours, 7-day forecast with
+  real dates, all from one extended Open-Meteo fetch. Tapping a forecast
+  day previews that day's background ("Previewing" tag; tap Today or the
+  same day again to return to current); preview is memory-only, refresh
+  resets to current weather. Home pill keeps condition-specific icon,
+  photo thumbnail, temperature. If the forecast fetch fails, the screen
+  says so instead of inventing a forecast.
+- Note: v0.5.0 (mock bridge move, two-finger rotation, Media/Phone/
+  Messages screens) was tested in the Muse preview but its GitHub push
+  failed (approval timed out after service restarts); GitHub stayed on
+  v0.4.2 until this push.

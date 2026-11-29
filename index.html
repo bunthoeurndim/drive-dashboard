@@ -7,9 +7,10 @@
   controls — Road (World Dark Gray base + reference labels), Satellite
   (World Imagery), Both (imagery + transportation + registered-place
   label overlays; Both is the default view). The map also rotates,
-  Google-Maps style: rotate buttons step the bearing, the compass
-  button resets to north-up, and dragging while rotated follows the
-  finger. The route line is drawn slim. Routing (OSRM) offers grey
+  Google-Maps style: a two-finger twist turns it freely to any
+  bearing (the same two-finger gesture pinches to zoom, anchored
+  under the fingers), the compass button resets to north-up, and
+  dragging while rotated follows the finger. The route line is drawn slim. Routing (OSRM) offers grey
   alternate routes with time-delta chips (tap one to swap it in) and
   multi-stop trips via waypoints; search keeps Home/Work, starred
   places and recents in local storage on this device; the speed card
@@ -20,7 +21,20 @@
   plain maps page refuses framing, and handing its URL to the phone
   bridge or window.open left the dashboard for the Google Maps app
   instead of loading in this WebView). Home keeps this page's own
-  map; GNav never replaces it. Raster tiles are plain images, so the map needs no
+  map; GNav never replaces it. Media and Phone are real
+  screens in the same pattern — now playing + queue from the phone's
+  media session, recent calls + a dial pad —
+  all fed through the bridge, with honest empty states where the
+  phone offers nothing. Weather is a real screen too: the current
+  condition over its Phnom Penh photo background, the next 12 hours
+  and a 7-day forecast from the same Open-Meteo fetch as the Home
+  pill, and tapping a forecast day previews that day's background
+  (temporary — a refresh resets to the current weather). Messages
+  and Apps & Web were removed entirely: the rail is Home, GNav,
+  Media, Phone, Weather, Nearby Places, Radio & Podcasts,
+  Notifications, Voice, Calendar, Phone Status, Settings. The phone-status strip is docked under the
+  clock/weather cluster: centred along the top it grew leftwards
+  into the search pill and overlapped it. Raster tiles are plain images, so the map needs no
   WebGL and no web workers, both of which the hosted-page webview blocked
   for the old MapLibre build ("Map could not load" on the phone). The
   previous CARTO dark tiles now come back watermarked "API KEY
@@ -38,6 +52,20 @@
   the window.AndroidBridge contract with simulated battery/GPS/media data,
   labelled MOCK BRIDGE on screen. Nothing here talks to a car; merging
   into AionLink happens only after this Home is approved.
+  Fit fix: on a screen narrower than the design's 2:1 shape the old
+  contain-fit letterboxed the whole dashboard into a thin strip in
+  the middle of the screen (portrait phone: roughly the central
+  quarter, black above and below) with the map squeezed inside it —
+  "the map breaks the viewing". fit() now resizes the stage itself
+  to the screen's aspect on such screens so the dashboard and the
+  map fill the visible screen exactly (see fit()).
+  Pinch fix: two-finger pinch zoom used to call Leaflet setZoom +
+  panBy on every pointermove, tearing the tile grid down mid-
+  gesture until the map went black. The pinch is now a CSS preview
+  on the map layer (current tiles stay rendered throughout) with a
+  single integer zoom committed on release, fenced to the zoom
+  range the tile layers serve (see the preview note at
+  startGesture).
 -->
 <html lang="en">
 <head>
@@ -73,12 +101,15 @@ button{ font-family:inherit; cursor:pointer; border:none; background:none; color
 button:active{ transform:scale(.96); }
 button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px; border-radius:8px; }
 
-/* Stage: fixed 1920x960 design, positioned + scaled by JS fit() to the
-   same visible-viewport box as the map layer (see fit()). fit() does
-   not trust the measurement alone: it reads the rendered box back and
-   corrects scale/position from what is actually painted, so a host
-   reporting a taller viewport than it shows cannot slide the stage
-   (or the map) off the visible screen. */
+/* Stage: 1920x960 design at the design's 2:1 aspect, positioned +
+   scaled by JS fit() to the same visible-viewport box as the map
+   layer (see fit()). On screens narrower than 2:1 fit() resizes the
+   stage itself to the screen's aspect (fluid size, set inline) so
+   the dashboard fills the screen instead of letterboxing into a
+   strip. fit() does not trust the measurement alone: it reads the
+   rendered box back and corrects scale/position from what is
+   actually painted, so a host reporting a taller viewport than it
+   shows cannot slide the stage (or the map) off the visible screen. */
 .stage-wrap{ position:fixed; left:0; top:0; overflow:hidden; background:transparent; z-index:1; }
 /* Safe-area probe: lets fit() read env(safe-area-inset-*) as pixels. */
 #safeProbe{ position:fixed; left:0; top:0; width:0; height:0; visibility:hidden; pointer-events:none;
@@ -90,7 +121,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
 /* The scaled stage must not swallow pointer events meant for the map:
    only the actual chrome (rail, pills, cards, panels) takes events. */
 .stage-wrap, .stage, .dash{ pointer-events:none; }
-.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .test-panel, .map-controls, #gnavScreen{ pointer-events:auto; }
+.rail, .pill, #maneuverCard, .speed-card, .eta-chip, .media-pill, #searchResults, #placesPanel, #stopsPanel, .test-panel, .map-controls, #gnavScreen, #mediaScreen, #phoneScreen, #weatherScreen{ pointer-events:auto; }
 .top-right, .bridge-strip{ pointer-events:none; }
 .top-right .pill{ pointer-events:auto; }
 
@@ -104,11 +135,15 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    untransformed layer the drag maths is exact. */
 .map-fixed{ position:fixed; inset:0; z-index:0; background:#17181a; overflow:hidden; }
 .map-fixed svg.schematic{ position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
-/* The map element is an oversized square — side equal to the stage's
-   diagonal (the stage is always exactly 2:1, so 111.81% of its width
-   = 223.61% of its height) — centred on the stage, so setBearing()
-   can CSS-rotate it to any angle without ever uncovering a corner of
-   the stage; .map-fixed clips the overhang. At bearing 0 the
+/* The map element is an oversized square — side equal to the stage
+   box's diagonal — centred on the stage, so setBearing() can
+   CSS-rotate it to any angle without ever uncovering a corner of
+   the stage; .map-fixed clips the overhang. fit() sets the size in
+   pixels from the stage box it actually sized (the stage is only
+   exactly 2:1 at the design aspect; on a fluid-fit screen its
+   aspect is the screen's, where no fixed % pair stays square), and
+   the % size below is only the pre-fit fallback at 2:1 (111.81% of
+   width = 223.61% of height = the diagonal). At bearing 0 the
    transform is a plain centring translate, under which Leaflet's
    pointer maths stays exact (its local origin is the element's own
    top-left corner, wherever that sits). */
@@ -117,6 +152,10 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
   background:transparent; z-index:1; touch-action:none;
   transition:transform .35s ease; }
 @media (prefers-reduced-motion: reduce){ #map{ transition:none; } }
+/* While a two-finger gesture is turning the map, the transform must
+   track the fingers exactly — the settle transition would lag them. */
+body.map-gesturing #map{ transition:none; }
+body.map-gesturing .mc-needle{ transition:none; }
 #map.leaflet-container{ font:inherit; outline:none; background:transparent; }
 /* Zoom / centre / basemap-mode are custom dashboard chrome (see
    .map-controls below), not Leaflet's stock control, so they live in
@@ -131,7 +170,7 @@ button:focus-visible{ outline:3px solid rgba(63,217,174,.6); outline-offset:2px;
    --attr-scale on the map layer and this footer scales with the
    dashboard (7px floor so the credit stays legible). */
 #mapAttr{ position:absolute; right:0; bottom:0; z-index:2; pointer-events:none;
-  background:rgba(14,14,16,.5); color:#6d716c;
+  background:rgba(14,14,16,.5); color:#6d716c; max-width:72%; text-align:right;
   font-size:max(7px, calc(12px * var(--attr-scale, 1))); line-height:1.5; padding:0 6px; }
 /* Map load status / retry chip (shown only while loading or after a
    failure). Lives in the stage, above the media card — inside the map
@@ -196,6 +235,15 @@ body.rail-labels .rail .rail-test{ justify-content:flex-start; padding:9px 14px;
 body.rail-labels #searchPill, body.rail-labels #maneuverCard, body.rail-labels #mediaPill, body.rail-labels #searchResults, body.rail-labels #placesPanel, body.rail-labels #stopsPanel{ left:324px; }
 .eta-chip{ left:1210px; }
 body.rail-labels .eta-chip{ left:1292px; }
+/* Fluid fit (fit() adds body.fluid when the stage is resized to a
+   non-2:1 screen): centre-anchored chrome follows the stage's real
+   centre instead of the 1920 design coordinate. On a narrow stage
+   (body.stack-top) the clock/weather cluster would collide with the
+   search pill at the top, so it stacks on its own row under the
+   search and the phone-status strip follows it down. */
+body.fluid .eta-chip, body.fluid.rail-labels .eta-chip{ left:50%; }
+body.stack-top .top-right{ top:124px; }
+body.stack-top .bridge-strip{ top:214px; }
 
 /* Search pill */
 #searchPill{ top:30px; height:78px; min-width:520px; padding:0 14px 0 28px; font-size:29px; font-weight:600; color:#fff; text-align:left; }
@@ -317,8 +365,9 @@ body.rail-labels .eta-chip{ left:1292px; }
 .mc-dd-menu button .mc-check{ visibility:hidden; color:var(--grn-bright); font-weight:800; }
 .mc-dd-menu button.on{ background:color-mix(in srgb, var(--grn) 22%, transparent); color:#fff; }
 .mc-dd-menu button.on .mc-check{ visibility:visible; }
-/* Rotate row: step the bearing either way, compass resets to north.
-   The needle turns with the bearing so it always points at map north. */
+/* Compass: the needle turns with the bearing so it always points at
+   map north; tapping it resets to north-up. Rotation itself is the
+   two-finger twist on the map, not a button. */
 .mc-rotate{ display:flex; background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px; padding:5px; gap:4px; box-shadow:0 14px 34px rgba(0,0,0,.45); }
 .mc-rotate button{ width:56px; height:52px; border-radius:999px; display:flex; align-items:center; justify-content:center; color:#fff; }
 .mc-rotate button#mcCompass{ color:var(--grn-bright); }
@@ -371,8 +420,10 @@ body.rail-labels .eta-chip{ left:1292px; }
 .sp-times .sp-cur{ color:#fff; }
 @media (prefers-reduced-motion: reduce){ .sprog.is-playing .sp-wave{ animation:none; } }
 
-/* Phone bridge strip (mock values in this hosted test) */
-.bridge-strip{ position:absolute; left:50%; transform:translateX(-50%); top:30px; z-index:21; display:flex; gap:10px; }
+/* Phone bridge strip (mock values in this hosted test). Docked under
+   the clock/weather cluster at the right edge: centred along the top
+   it grew leftwards into the search pill and overlapped it. */
+.bridge-strip{ position:absolute; right:30px; top:122px; z-index:21; display:flex; gap:10px; }
 .bridge-strip .bp{ background:rgba(26,26,28,.94); border:1px solid var(--line); border-radius:999px;
   padding:10px 14px; font-size:17px; font-weight:700; color:#fff; display:flex; align-items:center; gap:8px; white-space:nowrap; }
 .bridge-strip .bp small{ color:var(--mut); font-weight:600; }
@@ -415,6 +466,121 @@ body.rail-labels .gnav-screen{ left:324px; }
   background:rgba(23,24,28,.92); border:1px solid var(--line); border-radius:999px;
   padding:12px 22px; font-size:18px; font-weight:700; color:var(--mut); white-space:nowrap;
   pointer-events:none; }
+
+/* Sub-screens (Media / Phone / Weather) — same panel slot as GNav:
+   right of the rail, above the Home chrome, below the rail itself. */
+.sub-screen{ position:absolute; top:26px; bottom:26px; right:26px; left:160px; z-index:35;
+  display:flex; flex-direction:column; overflow:hidden;
+  background:rgba(22,22,24,.97); border:1px solid var(--line); border-radius:30px;
+  box-shadow:0 18px 44px rgba(0,0,0,.55); }
+body.rail-labels .sub-screen{ left:324px; }
+.sub-bar{ flex:none; display:flex; align-items:center; gap:16px; padding:16px 20px;
+  border-bottom:1px solid var(--line-soft); }
+.sub-ic{ width:46px; height:46px; border-radius:14px; background:rgba(255,255,255,.06);
+  display:flex; align-items:center; justify-content:center; color:var(--grn-bright); flex:none; }
+.sub-title{ font-size:24px; font-weight:800; white-space:nowrap; }
+.sub-sub{ font-size:19px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.sub-close{ flex:none; margin-left:auto; padding:14px 22px; border-radius:999px; border:1.5px solid var(--line);
+  font-size:19px; font-weight:800; color:#fff; }
+.sub-empty{ color:var(--dim); font-size:19px; font-weight:600; padding:22px 4px; line-height:1.5; }
+
+/* Media screen: now playing on the left, the phone's queue on the right */
+.media-body{ flex:1; display:flex; gap:30px; padding:28px; min-height:0; }
+.media-now{ width:720px; flex:none; display:flex; flex-direction:column; gap:22px; }
+.media-art{ width:288px; height:288px; border-radius:24px; overflow:hidden; background:#10201c;
+  box-shadow:0 12px 30px rgba(0,0,0,.5); flex:none; }
+.media-art img{ width:100%; height:100%; object-fit:cover; display:block; }
+.media-art .art-idle{ width:100%; height:100%; display:flex; align-items:center; justify-content:center;
+  color:var(--grn-bright); font-size:44px; font-weight:800; }
+.media-meta .media-title{ display:block; font-size:40px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.media-meta .media-sub{ display:block; font-size:24px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:4px; }
+.media-controls{ display:flex; align-items:center; justify-content:center; gap:22px; margin-top:2px; }
+.ctl.big{ width:88px; height:88px; }
+.ctl.ghost.big{ width:74px; height:74px; }
+.media-queue{ flex:1; min-width:0; border-left:1px solid var(--line-soft); padding-left:30px; overflow-y:auto; }
+.q-head{ font-size:19px; font-weight:800; color:var(--dim); margin-bottom:14px; }
+.q-head span{ color:var(--mut); font-weight:600; }
+.q-row{ display:flex; align-items:center; gap:16px; width:100%; text-align:left; padding:16px 18px;
+  border-radius:16px; background:rgba(255,255,255,.04); margin-bottom:10px; color:#fff; }
+.q-row.on{ background:color-mix(in srgb, var(--grn) 18%, transparent); }
+.q-num{ width:30px; flex:none; text-align:center; font-size:18px; font-weight:800; color:var(--dim); }
+.q-txt{ flex:1; min-width:0; display:flex; flex-direction:column; }
+.q-title{ font-size:21px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.q-artist{ font-size:17px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.q-dur{ flex:none; font-size:17px; font-weight:700; color:var(--mut); }
+.q-now{ flex:none; font-size:13px; font-weight:800; letter-spacing:.07em; color:var(--grn-bright);
+  background:color-mix(in srgb, var(--grn) 16%, transparent); padding:5px 10px; border-radius:7px; }
+
+/* Phone screen: recent calls on the left, dial pad on the right */
+.phone-body{ flex:1; display:flex; gap:30px; padding:28px; min-height:0; }
+.phone-recents{ flex:1; min-width:0; overflow-y:auto; }
+.ph-head{ font-size:19px; font-weight:800; color:var(--dim); margin-bottom:14px; }
+.call-row{ display:flex; align-items:center; gap:16px; width:100%; text-align:left; padding:16px 18px;
+  border-radius:16px; background:rgba(255,255,255,.04); margin-bottom:10px; color:#fff; }
+.call-ic{ width:48px; height:48px; border-radius:50%; background:rgba(255,255,255,.07); flex:none;
+  display:flex; align-items:center; justify-content:center; color:var(--mut); }
+.call-ic.in{ color:var(--grn-bright); }
+.call-ic.missed{ color:var(--red); }
+.call-txt{ flex:1; min-width:0; display:flex; flex-direction:column; }
+.call-name{ font-size:21px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.call-sub{ font-size:16px; font-weight:600; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.call-when{ flex:none; font-size:16px; font-weight:700; color:var(--dim); }
+.phone-pad{ width:460px; flex:none; display:flex; flex-direction:column; gap:14px; }
+.dial-display{ height:86px; background:rgba(255,255,255,.05); border:1px solid var(--line); border-radius:18px;
+  display:flex; align-items:center; padding:0 10px 0 24px; gap:10px; }
+#dialNum{ font-size:34px; font-weight:800; letter-spacing:.02em; white-space:nowrap; overflow:hidden; }
+.dial-ph{ color:var(--dim); font-size:22px; font-weight:600; flex:1; white-space:nowrap; }
+#dialBack{ width:56px; height:56px; flex:none; margin-left:auto; border-radius:50%; color:var(--mut);
+  display:flex; align-items:center; justify-content:center; }
+.dial-grid{ display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; }
+.dial-key{ height:84px; border-radius:18px; background:rgba(255,255,255,.05); color:#fff;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; }
+.dial-key .dk-n{ font-size:32px; font-weight:800; line-height:1; }
+.dial-key .dk-l{ font-size:12px; font-weight:800; letter-spacing:.18em; color:var(--dim); margin-top:5px; height:14px; }
+.dial-call{ height:76px; border-radius:999px; background:var(--grn); color:var(--on-accent);
+  font-size:24px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:12px; }
+
+/* Weather screen: the current condition's Phnom Penh photo fills
+   the panel; forecast rows sit on translucent chips over a scrim so
+   they stay readable over any of the 10 backgrounds. */
+.wx-screen{ background:#101012; }
+.wx-bg{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.wx-scrim{ position:absolute; inset:0; pointer-events:none;
+  background:linear-gradient(180deg, rgba(8,8,10,.58), rgba(8,8,10,.22) 42%, rgba(8,8,10,.74)); }
+.wx-bar{ position:relative; background:rgba(13,13,15,.48); }
+.wx-previewing{ flex:none; font-size:15px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--on-accent); background:var(--grn); border-radius:999px; padding:7px 14px; }
+.wx-body{ position:relative; flex:1; min-height:0; overflow-y:auto; padding:30px 34px 34px;
+  display:flex; flex-direction:column; gap:26px; }
+.wx-now{ display:flex; align-items:center; gap:28px; }
+.wx-now-ic{ color:var(--amber); display:flex; flex:none; filter:drop-shadow(0 4px 14px rgba(0,0,0,.5)); }
+.wx-now-temp{ font-size:112px; font-weight:800; line-height:.95; letter-spacing:-.01em;
+  text-shadow:0 6px 30px rgba(0,0,0,.45); }
+.wx-now-txt{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+.wx-now-cond{ font-size:36px; font-weight:800; text-shadow:0 4px 18px rgba(0,0,0,.5); }
+.wx-now-meta{ font-size:21px; font-weight:600; color:rgba(255,255,255,.82); }
+.wx-sec{ font-size:18px; font-weight:800; letter-spacing:.05em; text-transform:uppercase; color:rgba(255,255,255,.75); }
+.wx-hours{ display:flex; flex-wrap:wrap; gap:12px; }
+.wx-hour{ display:flex; flex-direction:column; align-items:center; gap:7px; min-width:98px;
+  padding:15px 14px 13px; border-radius:16px; background:rgba(13,13,15,.55); }
+.wx-hour .wh-t{ font-size:16px; font-weight:700; color:rgba(255,255,255,.72); }
+.wx-hour .wh-ic{ color:var(--amber); display:flex; }
+.wx-hour .wh-v{ font-size:22px; font-weight:800; }
+.wx-days{ display:flex; flex-direction:column; gap:10px; }
+.wx-day{ display:flex; align-items:center; gap:18px; width:100%; text-align:left; color:#fff;
+  padding:16px 20px; border-radius:18px; background:rgba(13,13,15,.55); border:1.5px solid transparent; }
+.wx-day.on{ border-color:var(--grn); background:rgba(13,13,15,.72); }
+.wx-day-when{ width:238px; flex:none; font-size:21px; font-weight:700; white-space:nowrap; }
+.wx-day-ic{ color:var(--amber); display:flex; flex:none; }
+.wx-day-cond{ flex:1; min-width:0; font-size:19px; font-weight:600; color:rgba(255,255,255,.82);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wx-day-temps{ flex:none; font-size:21px; font-weight:800; white-space:nowrap; }
+.wx-day-temps span{ color:rgba(255,255,255,.6); font-weight:600; }
+.wx-day-tag{ flex:none; font-size:13px; font-weight:800; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--on-accent); background:var(--grn); border-radius:999px; padding:5px 11px; }
+.wx-hint{ margin:0; font-size:17px; font-weight:600; color:rgba(255,255,255,.78); line-height:1.5; }
+.wx-empty{ color:rgba(255,255,255,.85); font-size:19px; font-weight:600; line-height:1.5;
+  background:rgba(13,13,15,.55); border-radius:16px; padding:18px 20px; }
 
 /* Test controls panel (hosted test only — the real Settings screen comes later) */
 .test-panel{ position:absolute; left:160px; bottom:30px; z-index:50; width:520px; padding:22px 24px;
@@ -540,10 +706,8 @@ body.rail-labels .test-panel{ left:324px; }
           <button type="button" id="mcZoomOut" aria-label="Zoom out">−</button>
           <button type="button" id="mcCenter" class="mc-center" aria-label="Centre on current location"></button>
         </div>
-        <div class="mc-rotate" role="group" aria-label="Rotate map">
-          <button type="button" id="mcRotL" aria-label="Rotate map 15 degrees counter-clockwise"></button>
-          <button type="button" id="mcCompass" aria-label="Map is north up"><span class="mc-needle" id="mcNeedle"></span></button>
-          <button type="button" id="mcRotR" aria-label="Rotate map 15 degrees clockwise"></button>
+        <div class="mc-rotate" role="group" aria-label="Compass">
+          <button type="button" id="mcCompass" aria-label="Map is north up" title="Twist the map with two fingers to rotate · tap to reset to north"><span class="mc-needle" id="mcNeedle"></span></button>
         </div>
       </div>
 
@@ -605,6 +769,108 @@ body.rail-labels .test-panel{ left:324px; }
         </div>
       </section>
 
+      <!-- Media screen: now playing + the phone's queue. Fed by the
+           same media session as the Home media rectangle. -->
+      <section class="sub-screen" id="mediaScreen" hidden aria-label="Media">
+        <div class="sub-bar">
+          <span class="sub-ic" id="mediaScrIcon"></span>
+          <span class="sub-title">Media</span>
+          <span class="sub-sub" id="mediaScrApp">Phone media session</span>
+          <button class="sub-close" type="button" data-close-screen>Back to Home</button>
+        </div>
+        <div class="media-body">
+          <div class="media-now">
+            <div class="media-art"><img id="msArt" alt="Album artwork from phone" hidden><span class="art-idle" id="msArtIdle">♪</span></div>
+            <div class="media-meta">
+              <span class="media-title" id="msTitle">Nothing playing</span>
+              <span class="media-sub" id="msSub">Phone media session</span>
+            </div>
+            <span class="sprog" id="msSprog">
+              <span class="sp-bar" id="msSpBar" role="slider" aria-label="Track progress — tap to seek" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                <span class="sp-track"></span>
+                <span class="sp-played" id="msSpPlayed">
+                  <span class="sp-waveclip"><svg class="sp-wave" viewBox="0 0 1200 30" preserveAspectRatio="none"><path class="sp-wavepath" d="M0 15 L1200 15"/></svg></span>
+                  <span class="sp-line"></span>
+                  <span class="sp-thumb"></span>
+                </span>
+              </span>
+              <span class="sp-times"><span class="sp-cur" id="msCur">0:00</span><span id="msDur">0:00</span></span>
+            </span>
+            <div class="media-controls">
+              <button class="ctl ghost big" id="msPrev" aria-label="Previous track"></button>
+              <button class="ctl big" id="msPlay" aria-label="Play or pause"></button>
+              <button class="ctl ghost big" id="msNext" aria-label="Next track"></button>
+            </div>
+          </div>
+          <div class="media-queue">
+            <div class="q-head">Up next <span id="queueApp"></span></div>
+            <div id="queueList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Phone screen: recent calls from the phone + a dial pad.
+           Tapping a recent call fills the pad; Call goes through the
+           bridge's dial(), which this hosted test's mock refuses. -->
+      <section class="sub-screen" id="phoneScreen" hidden aria-label="Phone">
+        <div class="sub-bar">
+          <span class="sub-ic" id="phoneScrIcon"></span>
+          <span class="sub-title">Phone</span>
+          <span class="sub-sub">Calls through your phone</span>
+          <button class="sub-close" type="button" data-close-screen>Back to Home</button>
+        </div>
+        <div class="phone-body">
+          <div class="phone-recents">
+            <div class="ph-head">Recent calls</div>
+            <div id="callList"></div>
+          </div>
+          <div class="phone-pad">
+            <div class="dial-display">
+              <span id="dialNum"></span><span class="dial-ph" id="dialPh">Enter a number</span>
+              <button type="button" id="dialBack" aria-label="Delete the last digit"></button>
+            </div>
+            <div class="dial-grid" id="dialGrid"></div>
+            <button type="button" class="dial-call" id="dialCall"><span id="dialCallIcon"></span>Call</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Weather screen: current condition over its Phnom Penh
+           photo background, hourly + daily forecast from the same
+           Open-Meteo fetch as the Home pill. Tapping a forecast day
+           previews that day's background; the preview is temporary
+           and resets to the current weather on refresh. -->
+      <section class="sub-screen wx-screen" id="weatherScreen" hidden aria-label="Weather">
+        <img class="wx-bg" id="wxBg" alt="">
+        <div class="wx-scrim"></div>
+        <div class="sub-bar wx-bar">
+          <span class="sub-ic" id="wxScrIcon"></span>
+          <span class="sub-title">Weather</span>
+          <span class="sub-sub">Phnom Penh</span>
+          <span class="wx-previewing" id="wxPreviewTag" hidden>Previewing</span>
+          <button class="sub-close" type="button" data-close-screen>Back to Home</button>
+        </div>
+        <div class="wx-body">
+          <div class="wx-now">
+            <span class="wx-now-ic" id="wxNowIcon"></span>
+            <span class="wx-now-temp" id="wxNowTemp">--°</span>
+            <span class="wx-now-txt">
+              <span class="wx-now-cond" id="wxNowCond">—</span>
+              <span class="wx-now-meta" id="wxNowMeta"></span>
+            </span>
+          </div>
+          <div>
+            <div class="wx-sec">Next hours</div>
+            <div class="wx-hours" id="wxHours" style="margin-top:12px"></div>
+          </div>
+          <div>
+            <div class="wx-sec">7-day forecast</div>
+            <div class="wx-days" id="wxDays" style="margin-top:12px"></div>
+          </div>
+          <p class="wx-hint">Tap a forecast day to preview its background. The preview is temporary — it resets to the current weather when the page refreshes.</p>
+        </div>
+      </section>
+
       <!-- Test controls (hosted test only) -->
       <div class="test-panel" id="testPanel" hidden>
         <h2>Test controls — hosted test only</h2>
@@ -643,7 +909,7 @@ body.rail-labels .test-panel{ left:324px; }
   </div>
 </div>
 
-<script src="data:application/javascript;base64,LyogPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PQogICBtb2NrLWJyaWRnZS5qcyDigJQgU1RBTkRBTE9ORSBURVNUIE9OTFkuCiAgIEEgZmFrZSB3aW5kb3cuQW5kcm9pZEJyaWRnZSB0aGF0IG1pbWljcyB0aGUgUkVBTCBBaW9uTGluayBicmlkZ2UgY29udHJhY3QKICAgKHNlZSBEYXNoYm9hcmRCcmlkZ2Uua3QgaW4gQWlvbkxpbmsgT3BlbiBYLCBidWlsZCA1Nikgc28gdGhlIE5pZ2h0IE1hcCBIb21lCiAgIGNhbiBiZSB0ZXN0ZWQgaW4gYSBwbGFpbiBicm93c2VyIHdpdGggbm8gcGhvbmUgYW5kIG5vIGNhci4KCiAgIFJlYWwgY29udHJhY3QgKHN5bmNocm9ub3VzIGdldHRlcnMgcmV0dXJuaW5nIEpTT04gc3RyaW5nczsgdGhlIHBhZ2Ugd3JhcHMKICAgdGhlbSBhcyB3aW5kb3cuUGhvbmVCcmlkZ2UsIGV4YWN0bHkgbGlrZSBjYXJob21lL2Rhc2hib2FyZC5odG1sKToKICAgICBnZXRTdGF0dXMoKSAgLT4ge25hbWUsIGJhdHRlcnk6aW50LCBjaGFyZ2luZzpib29sLCBzaWduYWxCYXJzOmludCwKICAgICAgICAgICAgICAgICAgICAgIG5ldHdvcms6IldpLUZpIi8iTW9iaWxlIi8iT2ZmbGluZSIsIHdpZmk6U1NJRCwgYmx1ZXRvb3RofQogICAgIGdldE1lZGlhKCkgICAtPiB7dGl0bGUsIGFydGlzdCwgYWxidW06IiIsIGFwcCwgaXNQbGF5aW5nOmJvb2wsCiAgICAgICAgICAgICAgICAgICAgICBwb3NpdGlvblNlYywgZHVyYXRpb25TZWMsIHJvdXRlLCBhcnQ6ImRhdGE6aW1hZ2UvanBlZztiYXNlNjQs4oCmInwiIn0KICAgICBnZXRMb2NhdGlvbigpLT4ge3NwZWVkS21oOmludCAoLTEgPSBubyBwZXJtaXNzaW9uKSwgbGF0LCBsbmcsIHBsYWNlfQogICAgIGdldE5hdigpICAgICAtPiB7YWN0aXZlOmJvb2wsIHRpdGxlLCB0ZXh0fQogICAgIG1lZGlhUGxheVBhdXNlKCkgLyBtZWRpYU5leHQoKSAvIG1lZGlhUHJldigpIC8gbWVkaWFTZWVrKHNlY29uZHM6aW50KQogICAgIG9wZW5BcHAocGtnKSAvIGRpYWwobnVtYmVyKSAvIGlzUHJldmlldygpIC8gZXhpdFByZXZpZXcoKQogICAgIG9wZW5Ccm93c2VyKHVybCkgLT4gcmV0dXJucyBmYWxzZSBoZXJlIChubyBuYXRpdmUgYnJvd3NlciBtb2RlIGluIHRoZSB0ZXN0KQoKICAgRmFrZSBkYXRhOiBOYW9taSdzIHBob25lLCBQaG5vbSBQZW5oLCBvbmUgbW9jayB0cmFjayAoIk1pZG5pZ2h0IENpdHkiIC8gTTgzLAogICAyNDMgcywgc3RhcnRzIHBhdXNlZCBhdCAxOjI0IHNvIHRoZSBwbGF5IGJ1dHRvbiBkb2VzIHNvbWV0aGluZyB2aXNpYmxlKS4KICAgR1BTIHNwZWVkIGRyaWZ0cyA0NC00OCBrbS9oLiBOb3RoaW5nIGhlcmUgbGVhdmVzIHRoZSBicm93c2VyLgogICA9PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PSAqLwooZnVuY3Rpb24gKCkgewogICJ1c2Ugc3RyaWN0IjsKCiAgdmFyIEFSVCA9ICJkYXRhOmltYWdlL2pwZWc7YmFzZTY0LC85ai80QUFRU2taSlJnQUJBUUFBQVFBQkFBRC8yd0JEQUFZRUJRWUZCQVlHQlFZSEJ3WUlDaEFLQ2drSkNoUU9Ed3dRRnhRWUdCY1VGaFlhSFNVZkdoc2pIQllXSUN3Z0l5WW5LU29wR1I4dE1DMG9NQ1VvS1NqLzJ3QkRBUWNIQndvSUNoTUtDaE1vR2hZYUtDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2ovd0FBUkNBRHdBUEFEQVNJQUFoRUJBeEVCLzhRQUh3QUFBUVVCQVFFQkFRRUFBQUFBQUFBQUFBRUNBd1FGQmdjSUNRb0wvOFFBdFJBQUFnRURBd0lFQXdVRkJBUUFBQUY5QVFJREFBUVJCUkloTVVFR0UxRmhCeUp4RkRLQmthRUlJMEt4d1JWUzBmQWtNMkp5Z2drS0ZoY1lHUm9sSmljb0tTbzBOVFkzT0RrNlEwUkZSa2RJU1VwVFZGVldWMWhaV21Oa1pXWm5hR2xxYzNSMWRuZDRlWHFEaElXR2g0aUppcEtUbEpXV2w1aVptcUtqcEtXbXA2aXBxckt6dExXMnQ3aTV1c0xEeE1YR3g4akp5dExUMU5YVzE5aloydUhpNCtUbDV1Zm82ZXJ4OHZQMDlmYjMrUG42LzhRQUh3RUFBd0VCQVFFQkFRRUJBUUFBQUFBQUFBRUNBd1FGQmdjSUNRb0wvOFFBdFJFQUFnRUNCQVFEQkFjRkJBUUFBUUozQUFFQ0F4RUVCU0V4QmhKQlVRZGhjUk1pTW9FSUZFS1JvYkhCQ1NNelV2QVZZbkxSQ2hZa05PRWw4UmNZR1JvbUp5Z3BLalUyTnpnNU9rTkVSVVpIU0VsS1UxUlZWbGRZV1ZwalpHVm1aMmhwYW5OMGRYWjNlSGw2Z29PRWhZYUhpSW1La3BPVWxaYVhtSm1hb3FPa3BhYW5xS21xc3JPMHRiYTN1TG02d3NQRXhjYkh5TW5LMHRQVTFkYlgyTm5hNHVQazVlYm42T25xOHZQMDlmYjMrUG42LzlvQURBTUJBQUlSQXhFQVB3RDV6QXBjWnBjVVk0cnVzY0lnRk9wTVV1S0IzSENnODAyblVFUHVHS0ZVazhVdE9UajZVeEQxR0tkU0NwRlhOQ0VDUmxzWTZWYVdBTXVCMW90MVk4S0swWTREZ0hxZmFxUmxPZGpQTUczZzlmYW5wQjdHdGVPMUxnWkZQYXpaT2RwTk15ZFZiR00wSE9NVkMwUVVuTmJwdHVDY1lOVjU3WEF6Z2ZXbWdqVU1SMUFPS2lkZUswcFlPZWVsVjNqQTZVV05sTkZFOGV0SlZsMDRxQXFjZEtsb3NqYWtweHB0U1ZGZ2FhUlQxR2FWZ0FQZWl3MDdFVkhhbDcwSDJvTEVLaW05NmNUVGMxSXhDS1R0U25OSmlnQ1R2UzBIclNDcUlXd3RPQ2tqaW0xTEVjZGFFRDBHN2NVQmM5S25LaGhTZVg2VTdFWElnT2VSVXFwM3B6UjR4M3FTTkMyTWRLZGhOalZYTldJb2dRS1V4YlR3T0t1VzF1ejhMMXAyTTVUMEMyZ3ljZ2RLMTdTMFppTWRLYmEyckJncktSNzEzSGhIUklyeTVScnRtaXRsUHpGUmxtLzJWSHFhRzdISlVxZGlqb1hodTkxT1lRMk50TFBKNkl1Y2ZVMTE4Znd6MVJDQmN5V2x1M2RYbHlSOWNBMTBtbzZ6YTZWRWxoWXVsdW95UEl0emtqSGRtNms1NjB0cGUybHhabWE1bWxWVVFzeXlNV3lBT1NLeWNwUFl5c3VyMU9SMVQ0Y2FyYkRkRkhEZG9Sa0czY1Arbld1S3Y5TGUya2VPYUprZFRncXd3UitGZXdhSnE4RTk5SFpXOGtmbE0zeWhpVTNBK2c5UjZWc2VMdEowcS9zeXVveXBCS2d3cytQbVFucG4xSHQrVkNtMDdNZkxkWGl6NXB1clpRU052TlpVc0REbkZkNzRpMGFhd3U1b0pndm1JZXFuSVlkUVFlNEk1cmxycUE0SnJvV3BkT3AwWmd5eDRGVjlsYVUwWnFxNllvYU91TWlyc0E3VXphQ2VuTldHVTBScGx4VTJOTGtKUTlxamtYYjFOWFpGd3BOVlhRdHppazFZYVpBUlRUVmxvdmx5QlVCV29zWEdRenBTSG1sSzBoSEZJMEVvTkdEUlNBa3hTZ1ZLcSsxSGw1NkhGTzVrMlJnQ25JUG1BcFZYbm1wVUdLcElUWTlSeFV5cm5wVWE4VmFpQUEzVnFqT1RzUmJjOEVBMCtOQU8yS2NvVm5PMnJjTVBtWXgwcDJ1WnpuWkNRcHVROTgvcFdocDhmellGSlp3S3haUmtIcVBTcjFyRjVjcEh2UmF4elNxWHVqVHRJZ1dBQTRGZFhwczBrRTRhMnlCYkRwNzQ1Si96MkZaT2pXd2VlREkrVm5BSi9HcmtyM0ZqcTkzYXlxWTFhYnkzVThBZ0h2V2IxT1dUMUJrZVM3TTVMT1hPU3c2dDZrZmpYUXd0YnhhQk9ianpJUXFsVkRZTzl6MFlkd0JVdWxMQlpOTkJNc1U3b1Q1Yjd4ODNISFB0bW9OUHNyMjcxZTR1MzArR1pBbXdvLzhBQ1NlY0hvZU1VZ1RPY3UvTzArMnRieFhETjV1RVpCa1pBQnprY2Y1TmIraCtLbjFSTHF3MW1JU1dzd0xDVmZ2eGtjNVhQNTQvQ3U5azhQNmJxV21RMk1rSGxXK2NneDhiVDZpc1llSGJQVEk1Tk1takNDNWRqYnlNQXpqSTQ1OU9Lbm1ValRsbEU1dnhYYTJOMW9kcFBwOHdtVzJWWURLQVFXWEJ4dTlDRHhYbXQ5RUYzRDE3VjdIRnBxVy9oMit0SmdyWXkzbWc1R2VPUHFQNjE1eGU2VTN6dUJsLzRWclduc1E1V1p3MDhlRFZab2M4bXVydXJCVWhVeW9WSUhUdWF3N3VNSnVLcmdWWjAwNnQ5aktrajJua1VrY1c0L0wrVldkb1k1SUp4MkZGd0ZFU0ZCc0lQemV0STZWTG9WWm9tQXo2ZGFxT2NENWF0U3pDVnhnSGFCem1xOGhHUGxxV2F4djFJUzV4VWJETk94U01PS3paU0l5S1RIRk94emluaERqcGsrZ3BGWElTT0tWVTNWSTBiRGtpbkFaVUFVRHVUcmhqaFNLY1krUGVsMkRPY1ZNcVpwOHBGeWhobGNpcE04MUpJNjVJSUJQWTFHT3ZOTkFQQkhwVXlmZHhrNHFJTHlha1hqcFZvbGxtM2lKWVkvQ3RTMmoyN2lCeldURzJNZGF0d3pQOTBOd0sxVFNPZXJGczFyVmZuQ3R4bnZXemJXNFlNeUlXZkhlc08yUElPNG5IUEJyck5EbGprUXFpa3llcDZZcHZZNHBYVWlmUnBHUmwrWEg5SzYveHBwVStzeFcrczJVUmZ6SWxTZFU2bHVtNzgrRCtGWmNmMlR5dkxaNG9wM3dTQ1FDZlExMGZoM1dZTktaTGUvYmRheUhCNTZIMXJubGZkRTIxc3pqWXJPN3Q0VlM1aGt6Y2piRTI3bzJSMUhVakg4NjJMWFU1YkhWYmVLZVRidUlobWJKMk1NNERZOWNaNXJzUEVYaDYwMU0ybDdaenVqUWtLbXc4RlNjOEhOVDZENGRzSXJwWkx5M2lsa1Y5MGNuOTBaNlZIT21nNUh6V05PQzNhT0xjRktwZ25QYyt3cWE3dG83dU9GTGxGa2tqKzdrWjIvU3R1OEtPbnlnSXdHQUJXZThxV1VMenpPaUFjQTl2d0hjMWplNTJjaVdoelBqeVdLRFNZN2F5VUNac0Y4RHBqci9TdktuODRURnBNaFI5NW02Q3V5MWZVRE5lU1N1NDVQeWdub004VnlYaWNTVDJyckd5Z01ReEhRbkE1cnJwcmxWamhxUG5rWUY5ZlJ6U3VoS2dEZ1pyUG10a2xBTEQ1U01DcVU2QlZCemtrMDE3OS9LU1BhQ0ZHT2F1NXRHbTE4SSs0dDRvVVpsWVk5S3k1MURkQ2VUM3E3SzZURUlwSzVQSjlhanVyZFkwTElRUUJRemVHbTVqelFoYzRPYXJNTVpxODZGem5rRDJxdkpIZzFET3VMSzVIdFNGQWUxVGxHN0NtYlNNWkJxU2lNd0hibXBiUlBsT2ZXcmtDTE1EdDdkalV4Z0VhOVByU3NKeXRvWjgwWk9Rb3BpcHRJeU9hdU9NOUtoWWMwckZKajFqeU9La1hwc3h5YUl6Z1ZNRVdRRGtCaDBOVVEyUXpXd2FJN1FOM1dxclFQR0FXSEJyWVZNakhlc2pXU3kzS0lybFZaZWZha0tFbTNZV0liME1pY3JVOHNTeHlsVmJjb0E1SDBxbnBxeG04alJDN0xJQ3JBamJqSElQZXRFV2trY0VMUDhBeHJ1R09lNUg5S2NXT1RTMElUa25pbEN0K0ZMdElxVkh3TnJMa1ZWeUc3Rm13bk1iRG5GYXNPclQyNzVpd3BCeUNPL3RXRUNQNFJpcDRzNE9Uem5HS3BNd25CTjNac1hsOGJ5N2E1SHlPMkR3ZWh4emoyclRzcnVTYU1GcEhrZGY3eHppdWNoVWJ1VGl0aTB2Qkh0QVJRZWhPT3RWdVlUaWQ3NGYxaTlzUURIY0h5MjVNYkRLSDhQV3V4c1BGVnVwSG1XeTcrdnl5RURQMDVyeXRiN2FBQ3k3QU9ENlVEVWNuNUpDQ3ZRMURwcG1IdkxZOWxsOFpTZVVURGJ3QlVHZHpaWS9seFhBNjM0a3VkVXZkenlPM09CZy9kK2dybmJmVVNYWU5Pd3lNWTdHcVFtVmJoaXhQcGp2aW5DbW82Mkc1U2xwSm5RNmplQzJraTg4TEkyUHZrWVA0Q3VkdnJnNWJ6VEo4MzhPZXZ2VWw5ZUtUR3ZFaEErUm5OWXR5SExxZHpNNzl1djRWWmNZb2JkU0J3UjVPMVR5RDNySmtRcDk0WU9hdjIxeWtra3NHN2JQRnVES3k0d1FjVlZtVERISkI5NlRPaUtzN0VDc3VjWTY5NmEwdVFBRGtBVk5GQ1pKQUZVc1QwVWRUN1ZrWHQwOXBmVFc3UjVTSnltTTgvOEE2NnpsSkxSbThJYzJxTGIvQURZd01WQzJCbmlyTVk4MkpIR01sUWNDbFdOQzJIT005NkdVbllxZ1pUcHpUREd4Nmc5TTFxMitteVBJR2lsVGFDT1FhMzRkSGh1VWxsS0g5MG1Bd0hDbnQvV2xhNU5TdEdtcnM1bXd0VDVZY0hEWi9TcDd4Y0x0SkFKcmMreXgycU0waS9MampJNzF6MTZqU3o1QXh4K0ZEME02Yy9hTzVUWUVncURnMUM2bGV0V1pHVlBsQXdlK2FyU0V0azBqcVRKQXZIdlUyeHh0TERCWVpISGFrY2lCMEpBSUpyVzFDVDdjOGNpeGlMYkhzSzU5Q2Y4QUdnbHNvUnVRZVNUV1kxdEpkcmUzVHpRN0lDVjJ5U2JXUG9GSGV0Z1FrVnpjc1lhU1U1Y3NwSi8xZWU1eVNjMHBCVDNOendUTFl3MzB6YW5hbTRqOHZDNGZidGJQWE9EMnlQeHJvdFltc1piaUlXQ1NwQWtTcUJJd1pnZVQxQUhyNlZ4Rm5rUmwwQktyZ3ZqdDgzQXJhc0pqUExjQWJ0dTRNQXhCSTQ1NXdLdUwwc1kxS041dXBjbWx0WXpsbFB6RTk2aSt6Z1ZiVkdKNEJxU01aZmF4SndmU3FTSWJaVFMzVW5BNjFiWFM3ZzI4azNreUNORDg1eHdNOUtsbVJveEtGWXFCa1pZYmZ6OUtyUnZHSndsdjVBUjFCUGtvdzVHUnp1NTV6L0tuWWh5ZlFhRUk0cVpUZ2MxT0kvVkFNZFRWaWF5ZU1wNWtaVGNnZGM5d1J3Znhwb1RkOVNDQitTQ1R0UGFwL2wyL0thdFd0cmJ0YVhKY2tUb0ZLa0hqazQ1cCttV0J1YjJPSE1YelpIN3g5cTV3ZXBxakxtVjNjcENSbFhHYzVwaG1iT2NmclV4Z1BvRCtOSVlTcTUyOERtZ05DdE1USVFlaCt0RVpXR1NPVzRKRVN1cFluMHlLWlpYUG5YSmllSGFTZG93ZS9Ya1o5S3Y2M1oyOGVnM0Vsd3hTNERMNUVaR2Q1NUIrbUFjMHJqbjdyVVgxT2FrY0xyMTFLZ1lRU1N2aHRwQUtsamorbGFTUmVZd0hjOFZXZ2h0VEpkUVRYT0pBeEN2dStWd3B5QVFPNVBTdXkwN1E5amlhN0kyajVrVk1uY2NaeFVSWnJWa29LN09hdDJ0SUhkNzV6SEVJM3d3QjRiYWR2VDNybmRPMWFPMmQybTAyenUyWnp2a3VJeStUOWNqdFhkZUloWlNXOGlYTm9QT2JMS2dKQVBwa2NHdU52YlRUM3VySzJhOEZyRnNmZEo1UllJMjg4SG5KSHZ6VVZGMUhRcUtTcytvelNwMGxudTNqaldGSlpOeVJybkNEa2hSbnNLMFV0ekxJRUFKWnVsVlBDbWxtNDFpQlJKR1VJSjNaT0dIcFhwWDlneHM5ck1xK1Y1Yi9BRGZNTnUzQnB4Mk5LdFNNWldPYTBtMUVNaW81NmZmSHZYWjJZdGJYU0xrdHFVVnZIT0J2ajJNNTRKNmdEai82OWNqcTE5REZxRTF2YXNybERrODgvcFVNbDZSREY5cHRvR2prTGVYSk03QlFSMUhCRk01NnNYTmJYSmJsNFpmdFU2YWxBeVJGUkhDWTNWNWdlcEdSamozTmMzZFNOTElUMnp3UFduL2FCSVlmTGdqaERNY2xBZnl5U2FxM053VXVmTHh1d1FEazl6NlZKMDBvMjJRMWxMdnVkYzA1azR6dDQrbFdHUWpPUit0VnJuekk0d3dVZVdUZ0hQZi9BQ0tUc2FyWFlrdlkwRVl6OHN3STJmN1dUelZyU0NZd3hieXBPZkxWWmVRU2VNL2dUbW0ybGsxNU5IR2NCc0FBNTRMSCtWUmtpR1prdUlTRlZndnl0eU1kZWVuTkd6SmVxc2FQa3JFTjBpTVFUMUhUdlhNdE95UlhpSTIwbDI1T3daR2M0T1J1UDA2VjBGNzl0c0JCTlBBb3RaenVpQ3lLeFlZeUNjRTg0OVJYTFR4bDdpNGRpaTRjNVZtd1R5ZW5yVVNhYUxoR1VIcm9hZWpwblI5UkRZQ3M4S0ZtT0F2Sk9mMHJROFBXNmYyamZKR3dralJBMjRNQ09vNzhWUjB1NnRFMGE5c1oyZEpMaWFCeElGM0JGWGR1L21LdWFLc0VPcDNyVzhwbnRrUWZ2SFhhU01nZE9hY1hzWnlUOTUvMXNqcEk5UGQwRW5rWWlVNGFRQTg1ckx0bGcvNFNGN1ZwVUVyQU5DQnp1T0NDTTlqa2RPdFNUNm1JMmxlMklqaFJPL09EZzU1L2xYR1dUczl3c2tMdXQ2ZDBqU3Nlalp5Q01jNXdEbXJjbXJFVXFUbmU3NkhvK3VXek5iMzh6RmdTUzJHSEo3Wi9Xc0hUb1lYdTN0cmtmWjNkQWlrTGo1OXdJeU8yUld5czF6ZmFNaUJXYVNRbkFPUG1EWUp6K0JxUzA4T05QZUFSeWhaWTAzeTd6d1NPY0ErdU8xYTJaeCswakZXa3l6THB5WmtIbXFjaGdnT0F6WTQ2VkpGRTl6cHNkeElzbXkzUVJPN2ZOMEovVEJIRmM3ZlhFbDVxWkw3TmxxMjVTbys5MDQvU3Vudlk3dXhYOXhGdWpjbVVEMHpqajM2MFd1WHpjcTlTdFpXa3R6cUN3V2tic3M0S3FTTnUvSFBHZVBUODZzNmxwa2xza3U4ZVU0NDU3ZmxWZGRRdklOTnQza0R6M2UxbFdSNU1sQjJ3UHdGTm0xbVdFMnpYTWZud3U1VWxuNFBROXZjMGU4alBtaS9VdHkyUzJ0dVpacEV3cUIyVVpMQWZsV0xaa3orSGIyZmNvZEpHUUlPcWpqL0UxTmVUQllwQXNrY2duVTdWQnozQi9PcWtGckphV1VzYnZqN1RIdVZGd2VmZjA2VTdCekpMWGNwNkJidExxZHNXWVlESHVQbEdPcEhwWFErS2JUYkxwMWxuemZ0TE1uT09NbFJ4WE10cU1tbVdZUllra2xtUWdzdzVUcUNCK2RYUFBsMW5ScmQ1M1kzVURPT2VBUmtZQS9Lb2I2R2tveWxKVGV4amFSWkM0bG1iTTYrWGx3VWlMajhjZFByWG9UYWhIWXdReHdUamVrS2xPZVJ1VEdmcnVOY2xCWjNkckNmTGtrakV4MkhaSVJoVGpuQS9Hb0xpVGJkU0syUE5Vb0FyTU01eDBvalpibFZrNnJTWFFyNnRyRTk0OHNkODdHU0YyQWs1SmJPTUFtc1dhTVd2bFMzOXMwc1U2bG9Udks1WGVRVzRQcUNLMUw2R04wdTI4NktLNCswYmxCemxoZ0RqOGF6N09BVE1xdVI1a1E4eFNWM2ZLQ1NSanBXVTIyZFZOS0tWanJmaDFxdW5hWnBOK3QweXl6elR4eHdxUU4zUnVjZGg2L1VWcGVLZFd1RzBHNXViWjFDRWJDaEk0NUM1eCtOY0hlM3lTNnRCZFJSUXcrU3c0alFvR0djbjVlM2NWdGFsZXRjYUhNcXhxc2R3KzhZR1F1R0hyemlxakp5Um5LakZWT2J1ekFVU1dsOUU3WUxBNVlySUdEQWpubXVvTmpCZDZSTGNQY1NKSXEvdTR3dkRaNTU5SzVpUUpJV0JDRGFwQTJkR2JQWDI0L2xYVCtHbGxpdXJXWXd3M2tiUkVOQzJXMmpvQ1IyUEE1cG9lSTVuRzhkMS9WaWhZMlpsdUlsWGFIM0FZQzRPY2RQOCt0Wm1vSlA5cG0zcHRaU1VQc1FTZno0cjBPeTB1V0M1bG1tbU1jYkVlVXVlRlk0QTQ3SHRXUnFXbGVWOXFtbUtGbWtIQkdEa3FUa2ZpUDFxV3JpaFhTbHFWcmJTeE5hcTRsak1yRWZ1eWVjWXpuMHJMMUt4TnRkVGJsQVZoaFMzWHRqSHZXOVphdmJ4S0lYWFBJTG9YNGIweCtIcFhHYXZya21vNm5CTUlESHNVSjVhT1czZS9QNGZsUTJralNtcHlsdFlpc05jVHlMeVM1QUU4c1hreHFnSVZlZnZmcld2YVhkclBGYmhaWW5sMjhwdXpuSHRYR0FEYjVnMzdDT0NSMTVxV3lhTTMxdWNNY1NBbko5NnhVMmRVcU1kMW9kWEZwNDhtU1lydFdNRm14L0Yvbk5aY1huckdZd0YyTTJkelJnbkovMmlNMTJFTnU5eEZLSVFjRmNQanVQZXN5OHNCczNiQWhCNUpPT0sybEhzY2NLcWJ0SXdiYUhmTU4yOWdUdElqR1dQcmdldFhsUkxPNE9WdVk0bFpTd2xURGhmY0NyMmwyODFsY3RkeHMwYzl1d2RDdlVIc1JWTHhIZDNGNDhseGRGelBQTHVkbXp5dU9CejJxVnBxYXVYTytWQ0xmU2FoNTZ5WVdKSVdiYmpQSTZFbjhhekxTQjFpTjVJckxhOHgrWmpQelk2ZFI2aW5Sb2lqYzBqUmxsd1I2MWNEdC93ak1VSkg3bzNMbklQSk8xZi9yVWZGdVY4RHRIWm5Ud1J0cU5pMGlNRmp0b0k1SGRueHdRQVByenh4VXNIaWlaSjQvS0VSMmdBa25IcmsxemxoZEQ3TWtSdVdqQVVvUXBHNCtnd2VNWndmWHJVa056dmRrbDJ5RjBkZmxCeURqalByVnFiUnl2REo2UzJPbXNMbU8vMVZieExjYkhKRWtZQXdweGdjZWxZV3FlTTlVbXRuV3loZGJaRlpGbVpjN1YzRDhPQ01jNXJhc1Z0TERVWjNudXg1a1lSazhsY3FjcnlmbDRHTTQrdGVhYnhseHp5VHh4anJtbE9ic1ZRb3dsSnBxOXJibS9vMnYzRm5JanBibVZTQjlveVNReEo0STdMK0ZlZ3g2WStzYUhCY1dNYlBIdU1pNUhJWHA2KzNTdk9kTXY0WU5EdXJSNG9USk02c3J0SGx4ajBidFhiZkR1L2c4cDRkVXVKVGFyQ1JBUExMYlh5ZW1DUFhyelZRZGx1WTR5azVlOUJXYWYza0wyR3hZWllESTdBTXpseUZBQUdlT2VlaHFqcXpQY3JGTkNURjVqQi9Manl1MVcvcDFydjlaMG1HU0NhQ3liQmp5cWh3RmZPM2tGY24vSnJqRzBpNGpWM2xpWVJXNkF2Z1kyNXpnbXJXcU9XblZUZDVibEx4SWxvODFxTGRuWUNGZk00NERFY2lyM2hmVmJHemhTMGxWbTN1U1N5L0t2dVQzNXJEdlYzYWJKSXBEM0RzaExnYzlEK3ZUTloxcmJUUzI5ek1QTll4bkdRZmx6M0o5S2krcDIremk2ZHBNOUUxZlZyZlM3ZElJSTFtdUpEdGs1R1l1QnlCM3puTmNWYmo3VDRnZ2FlVkJNOHlaSkdBRGtZeitGWlVkdzBJbE8wamVCdGJQVWpqMTQ3ODB4Vzg0czZUcEVGQXdIM1pKeDF5QWYxcFNtYVVzT29YT3F2WTg2a0pFVHpESGNFYmVpc053eGpIU3FyYU5PMFY3Y1J4b1VSTjdxZWNmTU1DcUoxMXJPNWhVUGJ5Z1E3WFpXM0RkMUI0NzUvbjdWbm54RGZ4QzRTMXVQM1U2S3JobERIMXhrajF6VWM2ZTRPalUreGJvYVV3anRsdWJlVFQ0cEpudy9ETVBKRzA4QWY4Q0I2OXFuczdlNHViUzNFWVZvako1Q2hUOHhmYnV5UVRudDZZcktUVklia1JSWE1NaUlxa2xrNStiNmVtS2tlNmpPSHQ1cEJQR3daVzJsY1k2YzA0dEkxa3BTMzNObVMwZjdSSkxkYlEyZDBtVGpBRmFIaHpWN2F5MVdXM3VKSWhBSUNWSTZramtEUHBTM0Z4SGR6NmZGTEZHWHVvRXVKRHRKVWNFWVBmdFdYNG5zcld3MVNDRnZJQUpLNFhJNXo3ODFVNXJhSm1vYzJrK3BZbDhXalVJWFM2TFc4NWZlTnArUUxqSUdldWFacStvWEIwa1RHYU9kOEw4eE9TTzJQMHJuN21DSkpZM2FKaHZMSEM4NTU0NUpwbjJkMHViaUo0bWlRSEJRc0d3d1ByK2RaT2IyWnJHaERlSllPbjZqTTlsSUo3WXlYNmtSQTNFWUtnSCtQa2JQK0JZeldmZDZOZDJXMlNYeVI4b2NlVmNSdnhqUDhKNisxRzRCdHlMSGxEOTF3R1U4OXdldjQxTnAxMm91V2FXM3RTdXphUTBLa0RBeGtEMTkvV3N2ZXVkTjBrVXRUZ2dzcmw0cmE0aXU0eEdqYjR4OHVXQUpINEhqOEtiQ3NRdUl0anFRSEhJR1BYL0FmblVVZnlCVHRZU0FaSUl3TVo0eCt0SkNEdkhBNmRmZWhGTmFIYndhdmFMY2VRc2hMRnRyZjNSK05adW9hOXQxU1NNS3M5c255cU9oSjljK21hd0xVTkxkQnBONUQ1VW1NZk5uSFlWWnM0UkpkMjRNVzhTREczekFtNC83eDZWczZtaHlMRFJpKzUxOE4xYTNBOHlLNVR5OXAzb1dBWVpHZW5yU1h1blBjVzZGZ0E1SUJ4d052VWNldGNuTnByUUtrc2x6WnNaRk1nV09ZT3k0d2NFRG9lZW4xcjBqU0NtbzJVVFJSeWVXdzRkaDBJNy9TcmhMbk9ERlJlR3RPTDBPTjFHME9udXhRT3dLc2pFanBrWTROVkV0NVd0V1NNc1kwYmNBUjM2WnhYZWFucUdoeVdzNjNkeWdraFVsOW95NmtIcGoxOXF5dEYxM1JqR3NtV2pqZVVJNnlMaHdEemtBZFI3MU1ra3plaFduS0YzRm1ITnBZWFNJWmlrU1NlYjVaYmV1VHhuMUp4K0FvSmxzZEdMeHZFc3lUN2ZMZjd3QkE1STlLMWZFY1ZsZVc4dDFwTW9hMUIrOEdEYmpuUEhvYXhJN09TWlpTSFZzQUhhT0RTVGR0VGFMV3pmVXFIVTVtbVc1bWRwZ0J0WlF4QVBRN1R4MDRyUGptRWNNNkdDTi9NWEc0ZzVRNXprVm9KWlMzWVpZczdoeVBNZFFNZmozNDRGVjRMY01yN29uWTVHQ3B4ajY4Vk5ybTZjVnNMR2dXMUdZd1c3TjNGZExvdW96V3R2WlF4M0Vkc0hKVnNTQTdobitJZFFEMHJNS1FuU0FqUmszZm1FaHkvQUhwajE5NmtoajB1YXpqTWQwaTNUU2JaUE9VS3E4SEczMTZkOGM0SGV0WXF4eTFHcWkyZWpQVTdUWDlPMS9YYm8yMXhqVllpLzJKSjRncGRsWEtqSTRKeUcrOTdWQnFjdC9xMXBlU2FqQ3FYYlJLZ2ExQ3VIQ0huek5wTzA0STV4WEgrQmJtd3R0WWh2SkwweEpFVlM0bGtoTzJIZGtaT2V2SXJzTDYxdHRTaWpuMHFOWnRSdkhtdVBNUUhKUTlIWEdQUTVIVWMvU3B2WjNPVDJDakpSdC93NWg2L1pIVG9rMHk0dHYzMjVKNUd4dElMSUFGeCt1YXduMDVvTkh2UE1pS3pmYUFFYkhJWGFlTS9VQTEyTi9OTFlSM3c4UlRwTmV0QkVrT1BtYkF4ako5Z01lb3JTZzBTR1B3VnFFazI4VFRDQ2UxRDhNNnNUdUk5Znc5YXFOZ3JWSlJhWG1lTDM4WlNLTUhPQXhCSndlYTAvQzF3dW4vQUdpNG10N2E5dGxLckphekJpSk01QUkya0hJUFBXckhpR3lsdHZKOHlJb1dZc3VWeGtFY0dxOXRaL2FJTG9mNnRVQ2pmazl5TWRQcldiM3N6dmpPOE9aSFBUL05LMkYrODNBRkRXODIxUDNSd2VCVTBzWisxRElKUU1PbGF6eFJRczB5eFgxb3U3QytaSDVpZTQzRHZtamx1T1ZUbHNadm5MRTZSeVFDRXFmbUtLZHhIYmdtbnRjV3BSSjNtY09DUTBaaFBJN2M1cW9nZnpETDVZZjUzSHpkRDdWWHV0d2l3MFpYa2R1dkZSZHJZNlZGTXRYZXJUZWVIdFptUlJ3TUx0NEhRZFNjZmpWZTV2bnZIM3pzM21GZ2QyZW5hb0lZeEpKdGZkdDdsUm5GYUZuYXhDUWhibUpKRG5iNXFFQS9pQWNVSzdHK1dPaHNhYzF2ZlgxcXQ1Y2ViQ3VBUW55a0RIdjM5Nm4xMmF6aGxsdHJScHJlU0VsUExrazNiajE0NDk2d1FzOEZwTEp1Z3VHakpiQStZcm5qUEg0ZmxWQnpKSkR2YVVFOVJrbk9meG9lOXlZd1d5Mk5LU1dONXB2Snd5a3JrNDc4ZHFqak1jUmJ6V2RRZTZwbjg2cHh6eVc4UmppeUE0K2NNb0lKcGtzOGt3WHpXTFlPUjJwY3hYSjl4cWgzbHZJWkliV09OZ3FLc1lIeXNWR01rSHVlcHFlNXZycTlDeHpMRWlJNVpVUVk1NmNVbHQ5bW5taGl1cnFHQ001VXlLQzJPL1FkZndxeEpCWTIxNUlMT1M0dVJIS29SdnM3THZIcnowK2xGMHRDZVhtOTlvemx0NUk1QjVnS3NHTFlJNkd0Q093U2J5Uks3dW5sRWp5bHlWT1R3YTBibUtTN1ozRmxOdTkyUmZ4NjFnYWhOY1FYUWdqTHdiVjNZVnhrNVByaWpZaE4xTkZvVzVvTE5IdDRyZnoxblpjT0pHR1dQK3lCMjYxWnM3MzdDOGNjL21MdDRRbWJZdnYwejJySWh0WmJtWGUwc2toVnNnTjgyS3ZYS2FycVJTeWxnbmUydHlYai9jNDI1QXo4eDVQVHVUVFVpWlVycFJlcTZsQzZtbHY3MjVrWlkvTmtrWTcxNmRlMmUxUW1HTlFUTVNXQTR3TW10MVBEMm94eG83MjJ5TjEzSTBycWlzTTR5Q1Q2MVJ2WUl4R0NFUDFHS0RlTmtrbHNWOUxOd0ZubWl5RnRvekkyN09BQ2NZQTlUVTFwclRKZU5leXJKTGNzd0F4Z0xzN3JqQlA0NXFKMXhEY0phdjVjVEREU0hMYjhkaGdkS3BCQkV3VnBvd25CSkhKOWUxRFljc1pYdWpaZlVKVzFBdHFGcTl2R0NTQWtSNEo3bXA0SkxXSzlScFpOc1RqSFBHYXlwYjFIdlhrbXVydVpmTURxak1XNDlDU2UzSGFwOVYxZjdWckZ4ZTJkcEZaK1lRM2xoRllEanNDTUFucWZ4cHFWakowcnV5SDZzKys1bThwMWVEZWNiY0VISDA2OWV0VjQ5UThxeUZzdHJiRmZOV1h6Q21YeU8yZXc5aFZkNytiY0cycDVtZjhBV2JBQ0tKMWxmTXNqQnM5WFZlTS9nS2ZOY3B4c3JGK2F6djVMZVhWRXRrV3phY3N4SkFETm43dTNPU0FUNlVhVHJGL3ArcFJYT21YTFcxeWpGbzJSc0toYmdqQnlNY25nMVNrZVFzdno4WTJFTHgzemcvanpSRVlubE8xZGdDSGhUazVBL3dBYU56TlhXNTYvNHNpKzFhamZTM2RxcGthS0hkSWtoUHpzRjVQWUU4OGVwNjFhMVVTMitqeXhTVFhBTVVVUUVNMEFHMEhHQ3BCOXVvcCtyNk5kNlRMZEM5dG11N0xNVWhrSkxBQmdwVTd1M2NjK2xkRDQ0TU9yZUhyMWxsdHJaSWJlMmFOUEtIenNFUEFiT1ZPQWM0em5BclNIdlJ1anljUkZxdW9UMFBQTlMxcGRXbWliVlNiaTR0STJpYVVFSzIzYWRneGpuSFVucnppdEh3NzRYdTlYc0oyOFBTcEZNc1N2S2pUQU8vQjNNcW5HVng2WnJudFRFdHJiV21ubXpoamlsaFI0OXZ6dElEdTVKNmtubnA2VmVzSHU5RjA2RzZzcDdoMUxmZWkvNVpnZ2dxTythVFN2WmpibHlYVE9YbjA4MjkrOXRManpGa1VNdnBuRlM2dXE2YzdXVm5lWDlzWkNHZUNWV2pHUjZybkI5aUs3dWJSdEx2N0t5bDBaV2prbVVQZkxNNHlyS0J1S1o2RW50VnIremRGdDlRbGl0NzAzMXJBaEpzNzZQWTZrakdVN0VqUEdDTTlxdU1ibVVzVTRheTFzZVU2VmRYRnJzV0tXUGFKWGtFY295aGJhUm5CNzROVk5YbGpsdElkdHFJWERBa3FUaHZsR09PM2Mvalc5TnAxc2lSbWFVS0pYTzM1VDFLbHZicHdEOWF3YnVBbTNCM1pPRU9QVGppdVI2U2FQZXBjczBwb3pZRWZ6OXlic1l5Y2VuU2lOeWgrZHBBdURqaml0Qm80RnVsVzJrZGw4cFNlT3JZK1lmblU4T202clBwRnhjd1diejJFTEF5VG9tNFI0NlpQWWMxUzFRNXlTZGpJaWxmZUFDT2VudlZXWUV5TUNTY0h1YTBpWVpyaVIyaEVVcnR1UkkrRlRya1lxckkzbFNsZ3FsMWszZk55T094RktXeHBUZDJTYWZMOW5udFpXaldSVUpKVmdEa2ZqVm1PU3lrMW1DYTd0bVd4Wjh5eFJIbmFTZW42VlNLNzBqYmdIQk5KS2tzVnVoT2NrNUI5dWFsb3UrcHJUNnZiUi9adklrTnc4Y203YUl5b1BCSDlhaG0xZHBwcEpHaW1Vc1I4c1l3UVI5ZW5Xc2tuYTZNRHpuUDZVanpINWlXUHVjMCtkbWFwUlhRM2w4UTNaT0k0M0hIOGNuUDQ0QXJQMURVcHBwQks5dkNrblFrRmlUamtaeWVSVXVtYXcwTXF4ekVtQThiNHdvZGZjRThIOGExdFl1Yk8vU0dIN0lZeWdDdkk4Z1oyUDk0WVVZL1dxczVMUmtKcW5MNGREUGoxalZaVzJuVVo0a2JvSVFFeCtRRlZidWU2a1poY1hsektoei9ySldPZmJGRnl5V04xSkVNeWlOdmxZRDd5OVFmeEZaMDBwbmpBUlhMQW5nRE5aK3B1a3VpSklKbFdhVVlVWVB5bGdHQUhQSE9hM2JUN1pxRWpKYnhSektpRGY1U1lYUHNSeDBybFYzS3h5TUVkUjNxemF6UERJcnhPOFQ5VmRHS3NQeEZFWFlxY2JtNDRXMmlLWENUeHM3ZktDbVJuNmovQ29vclh6RVBsWWtZZzhLY244dXRKSnIrb3kvWnhkWEQzVWR1KzhKTWM1SkdNNStocXkrcDJGM3RGell0YjRQTHdnUCtoeGo4S3QyWmxlU0N5MFc0dnBmTGllS0VnWlpwWDI0L3JVbzBhTkx3UTN0OHFvOEhtK2FxTVJuQnd1RGpxUmpQVG10ZlRyS3l1TGNmMlJyVXJYcjdka2F5NEtlb0lQSi9ERlY5YTBlODBlM0UxMUNMaU9TUllnZVkyM0hPT09RYW16dnVTNmlmdXJjeHJ1MHNsWS9aYmh5cTdNSzY4dVRuZHlPbU9QclZZN21JUlZLanZnbjUrZlRwLytxcmR5dHI1aUNGbmliUHpDZGR1UHg1SDYxUFBiM0gyVkl2czI1VElHV1pQbUF6eGdNT01WY1JOMlNJSkxjcFp3U21hTTc1R1V3ajd5NEhVL1hQRmFlcVQ2UmRTUVFhTFlTVzVVRGZKSktYWnozOWdPZjBxaERCSkxidklaazJvZHBWNU1zY1k0QXFXM3RmSUptY2xWR1Z6SGduUCtGV21ZVGhkcVRleDdKNFExZGZFbGpQcFdxcVp0YS9zOXNtV1FvbTZPWGlNcG5CK1E4RWM4RVZ4bXJYeUpwdHpES1dXS1pvOXBVNUNrQTRPT3VQcFY3eEZwZDVKcEhoMjl1TCsxRVhrbVdDN3RveVpNQUt3U1VESElKYjEvV2ttdmRLMUR3L0xiNmRDWjczWVhkbFhsaHRYTzNJN2M4ZWxWQjhpYVd4elNncXNvemU2TW54THFyeVd1bTJ0eW01NGJWSTBZTmtxQVNReUgzejBQWDJOZHg4TjlHMUFlR2RUdXJjcGMyclI3MlJWMnpJMmZ2cVNNTXc2YlQxOVJYbUZyOW8xQ1ZZeXdLaFFvUmdkMlBVWUJJL2xYbzNndisxTlA4SmEySVBFSzJ1RkFTMmRGeEtBY25hVHlyWXF0NVhNTVVsQ2p5YWYxcWNyS2J4cjI3Z251amN6ZWE3TE9JemdML2RQZGZkU09LcGFscWlYTXlMZUxJSllJMGpWZ1RnN1J4eUtmbzEwdC93Q05JbXZKNVZrbm5BV1lEYWVUd1dDL3pGUHZyUzFzWjladGJ1Mm5uRnZLeStjcjdodUxjWko2Q3RFdE5ERy9MTzAxclpiZWVoYk9xMjl6WTJGdGRpSzZjd0FmYzJGTXNRcUVuSUlVQWM5ZWZhdWE4U3huVDc2ZXhlMmt0Wm8zQWxpSjNCY2YzZmJCcTFvVmpEZWEzRGJDOWh0bUxiU2t6aklIdHp6K2RVTmUxR084dlp4RzVmRXJBdVYrWTRHTzU2SEZjVXRaV3VlNVRTaEJXUlYweXdXZS9oTWU3REVxVDc0T0t1MmM5OWE2ZE5EYVg3QzJ1TXJOQUdJRFk3SHNhdWVHYmkyc3JkWjlhc0V1YlNkbGpRTElQTUI1T1FQVDY0K3RkUDRzOEU2VGE2Y3Q3WTNrOWlzb0RLa3FsbzhsUXdEZGRtUVJ6a2ptdG9RMFBQcjRoS3NvdlorVjFjNFNlWjVwN2FPV0JWS2JsRDdjRnVjbkovTVZoM3dBbW5VamtPZWZ4clpFTjFiM052OEFiNDJGcVhHSmNGbHhuSklJNHJMMU5EOXB1SFJTWWk3Yld4d1JrNHJPU3RvZWxSWkdJeTBVSkdPaDYvU3JOdDVTUEY5clZtandRMjA4OU9QMXE5b04xSnBtb2FYZXdScks5dVZsS01lRzlxdlgxNVo2bnJDWEY2Z3RJSGoySEM3Y01Fd0dPM3FTUnllK2F5Y2pWbzRsNU53QVRPYzhjVUJXWnZuR0I5YXRXZDJJbGRYaGdJQUozRk1tb0x1U09XUXZHaVFnNC9kcm5BNC9yVDZGcmV4RW5ET0Y1SGFyOHQwMGgrWWpwMEFKck5WdHA5UHBWemdBZk12NFVSSXFMWFVrbHQybWpFeE9GQzRKYmpwUzJDeWJsS3ZKNWFuTzFXd2FXSUpOdEVaWkhVY2x1ZDMwQUZhWDJUYkZrU0t6ZnhCanRINlV3dnBZeEFURksza0ZrL2h4NjA5TFoyWUZZek12OFdNanIvS3I5bGErYnFDSUlZcENYSENQbjhza1pyV3VkUHVMQ01iSlpZNEptM0dQY0FQMEp4MHh6VlJqZlVpZFZKMjZuTEdHVmM0NXovZElicFY3VDB0NUkzKzFYSWdsSDNVWkRoditCZHZ5cS9GYlFlWWlYYzhVTUpMRkJHMjhCaVBUcmpwbXNPNlZoTVZZQkNPbVNSa2V2TkpybEtUNXphdnRPc29iWVRHL3R6SU9zWU84bjZFZjF4VlU2aGVUMjhVWW1rbHQ3Yjk2VWxrTEtDRHdjRTU3OXFweXpMR0FNL054eU8xSTVpRWFzWldsdUh5ekhIeWo2bnJuUFgrdFM1RFVEb0kvRmIzTE1tcFcyZmwyaDdaVVVnWTV6bFNUK2RYZEd0ZEd1NTk5dHJCc1oyWWtlWVRFMzB5TVordGNXckZXWFAzU09TRDFxM0I1YkFLRG5KNUJxb3p0dnFaVktGL2diajZIb2w1b09zZ0Eyd3ROVmo2L01pN3g5V0cxaitacXBCZXhhWVJGcTJqM1Zzd2xYT1J2WEhQRzFzTno5VFhKeFhsN1pCV3NycVdJSWQyd05sZU9uQjRyc0pmaWxyRjdwNldldlcxdnFFRVkybDlubHlISTRKeHdlL2JGVjdSZERQMkZScTA3UDhDQ2JYNXRXamhzOU1rZ1NPM1F4cGdpSjVGSjU0WWpKeitOWXN6WDl0S3NkdzAxdVE0UHpLVjUvd0I3MHAzaG1mUVpkTmEyMVNTU080Sk94eWdDTHllcEpPYzVIWVZkL3NLNXQ0M3VOTHZ3c2ZYYkZKdVVqL2dPUmo4S2Q3b1Npb054U3NSWGR2R0xtSmJTWXRJeWd2c3o4cmR3Q092MXIwajRjV2RpdW5YN2F2WnJmQjEzc0o0bGZieGpLNTZOanZYTStHcmZVemNSeTZkTHBWM0lrZm5lWGN4bTNjdnVDbEF3NDNjNStsSW1vMytueFRXOTVwT3BXNmJCSEl4L2VxQWU1SzgvaldsT1NVdmUyT0xId25VcFdwdlV3N2U4ajA3eERHc2NER0NLNHltL0FjRFBCeXRlbmFKY3dhaDRlOGN5cmJDVVNGTWxadHJZTDljTU5wL0E1cnlKRlQ3UWZMdUlKbFFzUUVma2ZVTUFjVjFYaG5VWnJQU05aU1dLVXhYRVFCUmdRcDkrZXVhMXB5dm9jMk9vV1NxSmFxeS9FaDhKUkdQeEpaLzJjeXh6aVFiVXVvdDR6bnZqa2o2VlZ1bWdsdTdyN2NzVVYwWnBDVldOZHBQUTdUMHg3VTN3bnE4bWxhOUJjUUZGOHR3eUpJU1ZVNS9PbmVONUV1TDY1bmxTQjk3K1lXdDhnSzVIUEJ3Y2ZYbXVOeGZQYzlweVRwcUY5VEJtdEdpU09ZTUZWR0NZSXgrSTlhNlFhM2VmMlpkMmM4aitYTkN2QkpIUUFaOStLdy9ENGxsdnJXQ0dXR1FGc0lqdGpjZlRub2E5SHZiblQ1NGJqVFpMQm83a2hVeTZCWkk4TDh3UFBUamhseUQ3VnRIYTZQS3hNa3BxTWx6VzE5RGtyaDIweG5oMC9kRXM4RHBjb3pBZ2d1UU1BOU9NZFBRMXg5eEg1Y3MwWXl3UTRMWXJvTlppa2hTTzRqanVaVWwzUnFaUDRTcmRpT3RjN0dHa2tacDQ1R0JZN2dNZ1o3WlA1MWtuN3RtejA0TFhtWFUzZEwwaDcrMmgzWFZ0WlJwOGpTM0Q3RjNZT0JuQjVOV3RTMExVZExzN2U0dWJacFlpU2ZPaS9leGxjZGR5NXgrTlo4bDhuOWtwWXBHTW1ZU2x5ZWNnRURINEd0eVdUK3pMRFRwTkh2WjRyMmJ6UHRHMThLTUZkdU1lb0p6bk5aU3ZjNmswckk4NGpqWW8yMEZUdHdRMWFQMktlM1JKSmJTS1NPUmVHa0o0SUE5RDdpcWFRTUEwZ2ZHMGRmWE5UdEFXaTh6ZWloc2ZJT0thUTJ5cDVXMlFvM0RBNE5XSGhWUUI1dTQ5d09ncU9SQWpaVTVYK1ZTeHFldUFjK3ROSW1UMlpidFZrZ3h0a3dHQU9CVmxFdHl4TTBlNCs1eHo5QlVFb0VVUWxsREFCY2dMMDY5UGFyRmhQWk9YUzZodWQ2dHk2OG9GOVRqa2ZuVmJFYnE1YzBkYkdQVkxPU1pGTVNTcVdUSEJHZlRxYTFMKyt0WGtDb3luRzRCSkZJR001NzFUbXNyRzdXSmJXTjQ1VGpFa1RiMWI4TS95TloxOVlYaTJ5M1VwZWExQktDWlZKWEk3SHVQeHJWU2NWWTVwUVUzZHMwWm50cEZuTThDSm1NQldBNkhJNTQ3RVpGYzNxcEF2dzBVWVFCUmdIa2NlZ1BiMnF6SGV5UXFFandZOGNvUVhCL1BwK0ZGMm4ycWRkcUlnSXdBYzVGWnpsekkxcFE1R1VWdFVHMHNxOGpJSWJINFZQZUxIdGlaYlpvZ3kvZVBJZkI2alArZUswWkxGb0JGSXI3UW9HU3JBYysyYTBmRk9vMjErdW5pRmJ5TVIyeXhzODY5VzNNVzIrM1A1NXJKYm5SemFISk1DNnBqNVZIcmpHYUdnSlB5b3hVSHF0ZHg0dmp0R3ZyYWJQazJ6V2NaVXhRSGJJQXVOM1FZSnh6WE1XTUVjNzRpd2VlZVdRNC9EcjYwL1VsVFRlaFI4dWVWZkxSaTNmQlBUSHJtaUc0Q3VGa1VsdWdJNlpyUnZyRlljRXNZK2VOL09QcG5tc3VSSEpKS3JNbjk3SFA1aWd0Q1creDBDc0JrZjUvclZpTnBMZWRmczhrc015NTVWaU9PM0lxa0VqWmh0SmpQKzFWbFROYlB2S3JLTWJjbm1uWVQzTnhQRVdwcEg1VTd4M2NmY09NTitZclN0UEZ6V2YzR2xoOHhjSGMvbUJjZEJqSDlLNUg3V3JTN21VeCtuZWtPMlZpY2cxU20xc3pDcFFoTlduSFEyTmZudEwxSXAxRVRrc3F1MFM0eW9QK1JXckk5eGJXYlJqWFpWaXdCRkJKTUpGQzlsS1B5SzVCa2o4b0U0SFBVVTZ3dkx1QlNZWFZoM1YxREQ5YWZQcmV3L1kzaWtub2phalM3U2ZhWVlicHM1L2ROdFByakhTcEwvQUZTQzhpa0Z3cGduNEE4MEVjQWVvcXZaNjNFazBieldVVVJVWWY3TWZMTCtoSU9WTmJjRXVnNmx1OHVZd3pOMVZ6dE9mcDBOTzkrcE1vdGJvWjRJdUdoOFJhZTQ4aWFJU0RKTEFFZlUrbGUxK0p2N0sxNysxL3RnUldXV0E1Q0FzUGx3eFVqb2M0cjU5MUhUYldDRHp0c2k1VjlwUWZkWWRNa2NZcXpwTFhhNmNzdW42MHlTZVd1K0NWczVKUFFmVHJXaW11VnhhUE54V0I5cFZqV2pLMXJMWTBOWG52WTRyZTB1M1dTSzFaekhPaDNBWmJua2RlUjlSV0xKSVdoa1hKWWx2dkE4TlU3eTZsYjdwWjdSZ2o3Z3p3a0VObnJrR3M1WklHSjhwOWttZnV1Q3RZSldQVFM2alVFa1pIeXNRRHpWMkNXWENnc2NLT0Flb3BxZ25CT1ZKNDNEbFRYVDZqcGJ5NkRwbDBWak9WY004WXhqQkhYcnpVdVhMYTV0R1BOdDBPRnRzN1RubFIxVHNha2RHazJpTWJoMHdSZ2o2MVpTU0tKZWl3NDU1eG1vcmk4aFljbVNSeDBLakZWZXdXYll6N0hLVjNCU2UzeTgxYnNiVlpEbWRIQ0Fjam9UVk5OV2xWQnRXTkQwempKcXZQY3pYVFlhUjIvUWZsUnpMb0p3YjNPbXVIc0xkRVZUYnFPdVpEdllEMEE1cW5mNnhheUo1TENXYU5laWo1Rkorbk5ZMGRzZ1VNN2ZVZEtoSUFYZ1o5NmJrMlJHRWI5eTROUzJCeEJiUnhLZWdETWNmbWFlYjY1bXVJMHVybWFTTGR5aGM0L0xwV2VxbDJ3TUFldU0xUHA0QnVzeS9NTUUvalVwdTVxNHBJMkZ1VlhpQ01nbmpJUE5TVEdmRVJjTktmN3VNOGZXb1JKRUczRWdZcWUwdS9ObFpXazh0RDkwamhxdTE5REhiVUZ2VEl5eGxRbTA1QmJrajJxelBNYitHS080bExyRUNxQWtmTGs1SUhwelZVYWVQTklhUXQxSk5XRFl3eHdyTElpbGNnTjMyazlQejlxRlRZcFRqMEw5cHA5MU15QzVrU2FGRTJxenVTeWdkQU1IcDdWMDNoM1FMY1hpdkRhUmFoY1NGVmFLUi9LSlVmM2VlVC85YXVjMCs2aGdqRU1ESVA3cWx2Nm11bjBHOWEwdm9MaWUzbk1LdUdmRUpiQUhQQkJyWlJWckhtMXBWTHRyWXIrT05IdmRRMWg3blQ5RHM5S2FDVmsydTdtUnl2SHpxL3k0OU1EQnhrZGE1YnhQbzF4YjJyM1dvVEdhNmtqVjFrZ3Q5c2FuT0dSaU9PQnpuQS9XdlFQRSt2cGQ2cE5jMnpTU0pJMjhxNXdGQjdZNXhYRjZ0NGprdXJXU0JsZTN0eU5yUmJ2bVlFK3VPYWh4aWx1VFRsaW5WaTFGY3Y0MjdkVGlKck9XT0paY0I0bXp0ZE9RY0hCK240MURISVYrNlNQcFhWdkpaM01NSmdieXJ3QStZK05oWWtrODQ0UDVWbWF0SElaV2thMWhNSTVESmdFZlVqcldiamJVOWFFM0w0a1pZSVpTU29iOURUQ2lrZmVDbjBQQnFadzY0TDdrVHNyWURINmV0TWtlTnVFVWoxYVRrNS9Da2FFYWwwWEF3d3pTeHlxSGJKeDBxTW9OMkFTZmZGQTJIaHV0U1ZaRTVUekEzT0FmMXFjeG9iTDVsQlBPUGFxaVI1R1luSVBwU0Y1WXpoc2xmVHRReGVWeVZIdVlvR1JKVzhwaGdwazRQNFUrRzhNS29ObTNiMEtnWVAxQnFOWnhzQTQ2MHJGV1FBRE5DZlliV21xTlNQVVdtbFNFemkyVHE3SHZ6MEE1QXE4OWhGY0VzWlZkUFhHNGZwWE5XNTNUU2xsQjljOXFzS3BqWXZESkpHY2Z3dFdrWmFhb3lsQ3o5MTJMMXhZeHd5WWptS01QN2pIK1ZiYVdPdDZYRGJUNlZxRnJmUjNNWmNwRzRKSHFycWVNMXpBMUtjT0RjS2x5aTlOd3dmekZTSmVZOHhveTBIUTVDNUk5dDNXbEpSZXcxenJjemxDWjdzYWUyNEtXVlFNZHpURSs4djBxU1U0UWp2V2RqZHNhdkNBOEhrOWFlamM1cUZXeXVQVE5LRytUSUZORXlITklXY1lPTUEweENBb0pBM0h1ZWFhR0c0bW1qSnhnWUE0NU5LNDdGcHBBcE9PZ1BINTFQb1FqbXY0NDVRU3Jic2dISGIxck8ya2RlZmVydGhKNUx4c3JxbVcybmJ5MzVVMXVUSmU3WkdsTkFrRjBWaElsWThCR3p1SCtOUkIzUmlBektSMUdhdGZia2dkQS9ubmNNYjVPdVBhcXR4TTBrbVN5T3VPQ0Z3ZnhyYlF3Vnl4SGN5d2didGo0UDBQNlUrUzVhYVJIbHdTaWhWd01ZSHAvWDhUVkFFbnBVcW5Qc2FMaTVTMHR5UmtGRk9lQjdWcmFEckY1YVhNVWR2STVWbTVUcVB5ckVVZ2pCK2JIdFc5cFpLdzcxWFlRT1RnWS9Pcmp1WVZVbEhWRDd6WGx1cFpEY3dtTWxpZDBHRk9mcDNyTnU1TFh6QTh3OHlKeG56R1VnZS9QYXFjbHpBNWthWkdCenhqZ043NTZtczdMTXhJdzIwNUc3b1BjQ3MyeldFRXROaWU5V09PN2Z5OGlQc0ZQVGoxcDczRWxxVUhrN1d4OTV2bS9JMHlXNHVaN1lpUzRNaXJ6dFBPUHBWaTN2VEt2bHNvQkM0eWU5R2hhYlFrbW9KY0RaSmJvMmUrY0QvR29Hc2M1S09RdlVMak5TeVF4czY0UlJudU9LZnY4amdzU08xTzE5eE9WdGpHbEhseTRQSnFQWUR5cHFhNnkwNWRoaFNhczJLTHNreGdnMW55M1p0eldWeWhzY0F0ZzQ5UlFKSEl3VzQ5NjBKSEN4NFZzSG9BS29GQWVRYVRWdGlsSys0Z2JuT3hjNFBJRklzZVQ4akQvQUhjODA4RFBETU52OHFIWUt3REFQeDE2R2t4K2cxWGFOM0pBd2VEeFUwY28yamMzdHpWY01WenRQSHBTbkJ4a1k5eDBwSmphdnVXcEdYYWNFZE9ncUIwR3hXR1F4em5tb3dyQS9MK2xPTE1vRzRVeFd0c2YvOWs9IjsgLyogcmVwbGFjZWQgYXQgYnVpbGQgdGltZSB3aXRoIGEgZGF0YTogVVJJICovCgogIHZhciBUUkFDS1MgPSBbCiAgICB7IHRpdGxlOiAiTWlkbmlnaHQgQ2l0eSIsIGFydGlzdDogIk04MyIsIGFsYnVtOiAiIiwgYXBwOiAiU3BvdGlmeSIsIGR1cjogMjQzLCBzdGFydDogODQgfSwKICAgIHsgdGl0bGU6ICJOaWdodGNhbGwiLCBhcnRpc3Q6ICJLYXZpbnNreSIsIGFsYnVtOiAiIiwgYXBwOiAiU3BvdGlmeSIsIGR1cjogMjU1LCBzdGFydDogMCB9LAogICAgeyB0aXRsZTogIlJlc29uYW5jZSIsIGFydGlzdDogIkhPTUUiLCBhbGJ1bTogIiIsIGFwcDogIlNwb3RpZnkiLCBkdXI6IDIxMSwgc3RhcnQ6IDAgfQogIF07CiAgdmFyIHRyYWNrSWR4ID0gMCwgcG9zID0gVFJBQ0tTWzBdLnN0YXJ0LCBwbGF5aW5nID0gZmFsc2U7CiAgdmFyIHNwZWVkID0gNDYsIHNwZWVkVGljayA9IDA7CgogIGZ1bmN0aW9uIHB1c2hNZWRpYSgpIHsKICAgIC8qIFNpbXVsYXRlIHRoZSBuYXRpdmUgX3B1c2goJ21lZGlhJykgdGhlIGNhciBzZW5kcyB3aGVuIHBsYXliYWNrIGNoYW5nZXMuICovCiAgICBzZXRUaW1lb3V0KGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHdpbmRvdy5QaG9uZUJyaWRnZSAmJiB3aW5kb3cuUGhvbmVCcmlkZ2UuX3B1c2gpIHdpbmRvdy5QaG9uZUJyaWRnZS5fcHVzaCgibWVkaWEiKTsKICAgIH0sIDYwKTsKICB9CgogIHdpbmRvdy5BbmRyb2lkQnJpZGdlID0gewogICAgZ2V0U3RhdHVzOiBmdW5jdGlvbiAoKSB7CiAgICAgIHJldHVybiBKU09OLnN0cmluZ2lmeSh7CiAgICAgICAgbmFtZTogIkdhbGF4eSBTMjQgwrcgTmFvbWkncyBwaG9uZSAobW9jaykiLAogICAgICAgIGJhdHRlcnk6IDc4LCBjaGFyZ2luZzogZmFsc2UsIHNpZ25hbEJhcnM6IDQsCiAgICAgICAgbmV0d29yazogIldpLUZpIiwgd2lmaTogIkhvbWUgV2ktRmkiLCBibHVldG9vdGg6ICJDb25uZWN0ZWQiCiAgICAgIH0pOwogICAgfSwKICAgIGdldE1lZGlhOiBmdW5jdGlvbiAoKSB7CiAgICAgIHZhciB0ID0gVFJBQ0tTW3RyYWNrSWR4XTsKICAgICAgcmV0dXJuIEpTT04uc3RyaW5naWZ5KHsKICAgICAgICB0aXRsZTogdC50aXRsZSwgYXJ0aXN0OiB0LmFydGlzdCwgYWxidW06IHQuYWxidW0sIGFwcDogdC5hcHAsCiAgICAgICAgaXNQbGF5aW5nOiBwbGF5aW5nLCBwb3NpdGlvblNlYzogTWF0aC5mbG9vcihwb3MpLCBkdXJhdGlvblNlYzogdC5kdXIsCiAgICAgICAgcm91dGU6ICJDYXIgc3BlYWtlcnMgdmlhIEJsdWV0b290aCIsIGFydDogQVJUCiAgICAgIH0pOwogICAgfSwKICAgIGdldExvY2F0aW9uOiBmdW5jdGlvbiAoKSB7CiAgICAgIHJldHVybiBKU09OLnN0cmluZ2lmeSh7IHNwZWVkS21oOiBNYXRoLnJvdW5kKHNwZWVkKSwgbGF0OiAxMS41NDQ5LCBsbmc6IDEwNC44OTIyLCBwbGFjZTogIlBobm9tIFBlbmgiIH0pOwogICAgfSwKICAgIGdldE5hdjogZnVuY3Rpb24gKCkgewogICAgICByZXR1cm4gSlNPTi5zdHJpbmdpZnkoeyBhY3RpdmU6IGZhbHNlLCB0aXRsZTogIiIsIHRleHQ6ICIiIH0pOwogICAgfSwKICAgIG1lZGlhUGxheVBhdXNlOiBmdW5jdGlvbiAoKSB7IHBsYXlpbmcgPSAhcGxheWluZzsgcHVzaE1lZGlhKCk7IH0sCiAgICBtZWRpYU5leHQ6IGZ1bmN0aW9uICgpIHsgdHJhY2tJZHggPSAodHJhY2tJZHggKyAxKSAlIFRSQUNLUy5sZW5ndGg7IHBvcyA9IDA7IHBsYXlpbmcgPSB0cnVlOyBwdXNoTWVkaWEoKTsgfSwKICAgIG1lZGlhUHJldjogZnVuY3Rpb24gKCkgewogICAgICBpZiAocG9zID4gMykgeyBwb3MgPSAwOyB9CiAgICAgIGVsc2UgeyB0cmFja0lkeCA9ICh0cmFja0lkeCArIFRSQUNLUy5sZW5ndGggLSAxKSAlIFRSQUNLUy5sZW5ndGg7IHBvcyA9IDA7IH0KICAgICAgcGxheWluZyA9IHRydWU7IHB1c2hNZWRpYSgpOwogICAgfSwKICAgIG1lZGlhU2VlazogZnVuY3Rpb24gKHNlYykgewogICAgICB2YXIgdCA9IFRSQUNLU1t0cmFja0lkeF07CiAgICAgIHBvcyA9IE1hdGgubWF4KDAsIE1hdGgubWluKHQuZHVyLCBzZWMgfCAwKSk7IHB1c2hNZWRpYSgpOwogICAgfSwKICAgIG9wZW5BcHA6IGZ1bmN0aW9uIChwa2cpIHsgcmV0dXJuIGZhbHNlOyB9LAogICAgZGlhbDogZnVuY3Rpb24gKG51bWJlcikgeyByZXR1cm4gZmFsc2U7IH0sCiAgICBpc1ByZXZpZXc6IGZ1bmN0aW9uICgpIHsgcmV0dXJuIGZhbHNlOyB9LAogICAgZXhpdFByZXZpZXc6IGZ1bmN0aW9uICgpIHt9LAogICAgb3BlbkJyb3dzZXI6IGZ1bmN0aW9uICh1cmwpIHsgcmV0dXJuIGZhbHNlOyB9CiAgfTsKCiAgLyogMS1zZWNvbmQgdGlja2VyOiBwb3NpdGlvbiBhZHZhbmNlcyB3aGlsZSBwbGF5aW5nOyBHUFMgc3BlZWQgZHJpZnRzLiAqLwogIHNldEludGVydmFsKGZ1bmN0aW9uICgpIHsKICAgIGlmIChwbGF5aW5nKSB7CiAgICAgIHBvcyArPSAxOwogICAgICBpZiAocG9zID49IFRSQUNLU1t0cmFja0lkeF0uZHVyKSB7CiAgICAgICAgdHJhY2tJZHggPSAodHJhY2tJZHggKyAxKSAlIFRSQUNLUy5sZW5ndGg7IHBvcyA9IDA7CiAgICAgIH0KICAgICAgcHVzaE1lZGlhKCk7CiAgICB9CiAgICBzcGVlZFRpY2sgKz0gMTsKICAgIGlmIChzcGVlZFRpY2sgJSA0ID09PSAwKSBzcGVlZCA9IDQ0ICsgTWF0aC5yYW5kb20oKSAqIDQ7CiAgfSwgMTAwMCk7Cn0pKCk7Cg=="></script>
+<script src="data:application/javascript;base64,LyogPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PQogICBtb2NrLWJyaWRnZS5qcyDigJQgU1RBTkRBTE9ORSBURVNUIE9OTFkuCiAgIEEgZmFrZSB3aW5kb3cuQW5kcm9pZEJyaWRnZSB0aGF0IG1pbWljcyB0aGUgUkVBTCBBaW9uTGluayBicmlkZ2UgY29udHJhY3QKICAgKHNlZSBEYXNoYm9hcmRCcmlkZ2Uua3QgaW4gQWlvbkxpbmsgT3BlbiBYLCBidWlsZCA1Nikgc28gdGhlIE5pZ2h0IE1hcCBIb21lCiAgIGNhbiBiZSB0ZXN0ZWQgaW4gYSBwbGFpbiBicm93c2VyIHdpdGggbm8gcGhvbmUgYW5kIG5vIGNhci4KCiAgIFJlYWwgY29udHJhY3QgKHN5bmNocm9ub3VzIGdldHRlcnMgcmV0dXJuaW5nIEpTT04gc3RyaW5nczsgdGhlIHBhZ2Ugd3JhcHMKICAgdGhlbSBhcyB3aW5kb3cuUGhvbmVCcmlkZ2UsIGV4YWN0bHkgbGlrZSBjYXJob21lL2Rhc2hib2FyZC5odG1sKToKICAgICBnZXRTdGF0dXMoKSAgLT4ge25hbWUsIGJhdHRlcnk6aW50LCBjaGFyZ2luZzpib29sLCBzaWduYWxCYXJzOmludCwKICAgICAgICAgICAgICAgICAgICAgIG5ldHdvcms6IldpLUZpIi8iTW9iaWxlIi8iT2ZmbGluZSIsIHdpZmk6U1NJRCwgYmx1ZXRvb3RofQogICAgIGdldE1lZGlhKCkgICAtPiB7dGl0bGUsIGFydGlzdCwgYWxidW06IiIsIGFwcCwgaXNQbGF5aW5nOmJvb2wsCiAgICAgICAgICAgICAgICAgICAgICBwb3NpdGlvblNlYywgZHVyYXRpb25TZWMsIHJvdXRlLCBhcnQ6ImRhdGE6aW1hZ2UvanBlZztiYXNlNjQs4oCmInwiIn0KICAgICBnZXRMb2NhdGlvbigpLT4ge3NwZWVkS21oOmludCAoLTEgPSBubyBwZXJtaXNzaW9uKSwgbGF0LCBsbmcsIHBsYWNlfQogICAgIGdldE5hdigpICAgICAtPiB7YWN0aXZlOmJvb2wsIHRpdGxlLCB0ZXh0fQogICAgIG1lZGlhUGxheVBhdXNlKCkgLyBtZWRpYU5leHQoKSAvIG1lZGlhUHJldigpIC8gbWVkaWFTZWVrKHNlY29uZHM6aW50KQogICAgIG9wZW5BcHAocGtnKSAvIGRpYWwobnVtYmVyKSAvIGlzUHJldmlldygpIC8gZXhpdFByZXZpZXcoKQogICAgIG9wZW5Ccm93c2VyKHVybCkgLT4gcmV0dXJucyBmYWxzZSBoZXJlIChubyBuYXRpdmUgYnJvd3NlciBtb2RlIGluIHRoZSB0ZXN0KQoKICAgVGVzdC1vbmx5IGV4dGVuc2lvbnMgKE5PVCBpbiB0aGUgcmVhbCBicmlkZ2UgY29udHJhY3Qg4oCUIHRoZSBwYWdlJ3MKICAgUGhvbmVCcmlkZ2Ugd3JhcHBlcnMgZGVncmFkZSBob25lc3RseSB3aGVuIGEgYnJpZGdlIGxhY2tzIHRoZW0pOgogICAgIGdldFF1ZXVlKCkgICAtPiB7aW5kZXgsIHF1ZXVlOlt7dGl0bGUsIGFydGlzdCwgZHVyYXRpb25TZWN9XX0KICAgICBtZWRpYVBsYXlJbmRleChpKQogICAgIGdldENhbGxzKCkgICAtPiBbe25hbWUsIG51bWJlciwgd2hlbiwgdHlwZToiaW4ifCJvdXQifCJtaXNzZWQifV0KICAgICBnZXRNZXNzYWdlcygpLT4gW3tpZCwgbmFtZSwgdGltZSwgdW5yZWFkLCBwcmV2aWV3LCBtZXNzYWdlczpbe2Zyb20sIHRleHQsIHRpbWV9XX1dCiAgICAgc2VuZE1lc3NhZ2UodGhyZWFkSWQsIHRleHQpIC0+IHRydWUsIGFwcGVuZHMgdG8gdGhlIGZha2UgdGhyZWFkCiAgICAgZGlhbChudW1iZXIpIHN0YXlzIGZhbHNlOiB0aGUgbW9jayBwaG9uZSBjYW5ub3QgcGxhY2UgcmVhbCBjYWxscy4KCiAgIEZha2UgZGF0YTogTmFvbWkncyBwaG9uZSwgUGhub20gUGVuaCwgb25lIG1vY2sgdHJhY2sgKCJNaWRuaWdodCBDaXR5IiAvIE04MywKICAgMjQzIHMsIHN0YXJ0cyBwYXVzZWQgYXQgMToyNCBzbyB0aGUgcGxheSBidXR0b24gZG9lcyBzb21ldGhpbmcgdmlzaWJsZSkuCiAgIEdQUyBzcGVlZCBkcmlmdHMgNDQtNDgga20vaC4gTm90aGluZyBoZXJlIGxlYXZlcyB0aGUgYnJvd3Nlci4KICAgPT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0gKi8KKGZ1bmN0aW9uICgpIHsKICAidXNlIHN0cmljdCI7CgogIHZhciBBUlQgPSAiZGF0YTppbWFnZS9qcGVnO2Jhc2U2NCwvOWovNEFBUVNrWkpSZ0FCQVFBQUFRQUJBQUQvMndCREFBWUVCUVlGQkFZR0JRWUhCd1lJQ2hBS0Nna0pDaFFPRHd3UUZ4UVlHQmNVRmhZYUhTVWZHaHNqSEJZV0lDd2dJeVluS1NvcEdSOHRNQzBvTUNVb0tTai8yd0JEQVFjSEJ3b0lDaE1LQ2hNb0doWWFLQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0Nnb0tDZ29LQ2dvS0NqL3dBQVJDQUR3QVBBREFTSUFBaEVCQXhFQi84UUFId0FBQVFVQkFRRUJBUUVBQUFBQUFBQUFBQUVDQXdRRkJnY0lDUW9MLzhRQXRSQUFBZ0VEQXdJRUF3VUZCQVFBQUFGOUFRSURBQVFSQlJJaE1VRUdFMUZoQnlKeEZES0JrYUVJSTBLeHdSVlMwZkFrTTJKeWdna0tGaGNZR1JvbEppY29LU28wTlRZM09EazZRMFJGUmtkSVNVcFRWRlZXVjFoWldtTmtaV1puYUdscWMzUjFkbmQ0ZVhxRGhJV0doNGlKaXBLVGxKV1dsNWlabXFLanBLV21wNmlwcXJLenRMVzJ0N2k1dXNMRHhNWEd4OGpKeXRMVDFOWFcxOWpaMnVIaTQrVGw1dWZvNmVyeDh2UDA5ZmIzK1BuNi84UUFId0VBQXdFQkFRRUJBUUVCQVFBQUFBQUFBQUVDQXdRRkJnY0lDUW9MLzhRQXRSRUFBZ0VDQkFRREJBY0ZCQVFBQVFKM0FBRUNBeEVFQlNFeEJoSkJVUWRoY1JNaU1vRUlGRUtSb2JIQkNTTXpVdkFWWW5MUkNoWWtOT0VsOFJjWUdSb21KeWdwS2pVMk56ZzVPa05FUlVaSFNFbEtVMVJWVmxkWVdWcGpaR1ZtWjJocGFuTjBkWFozZUhsNmdvT0VoWWFIaUltS2twT1VsWmFYbUptYW9xT2twYWFucUttcXNyTzB0YmEzdUxtNndzUEV4Y2JIeU1uSzB0UFUxZGJYMk5uYTR1UGs1ZWJuNk9ucTh2UDA5ZmIzK1BuNi85b0FEQU1CQUFJUkF4RUFQd0Q1ekFwY1pwY1VZNHJ1c2NJZ0ZPcE1VdUtCM0hDZzgwMm5VRVB1R0tGVWs4VXRPVGo2VXhEMUdLZFNDcEZYTkNFQ1Jsc1k2VmFXQU11QjFvdDFZOEtLMFk0RGdIcWZhcVJsT2RqUE1HM2c5ZmFucEI3R3RlTzFMZ1pGUGF6Wk9kcE5NeWRWYkdNMEhPTVZDMFFVbk5icHR1Q2NZTlY1N1hBemdmV21nalVNUjFBT0tpZGVLMHBZT2VlbFYzakE2VVdObE5GRThldEpWbDA0cUFxY2RLbG9zamFrcHhwdFNWRmdhYVJUMUdhVmdBUGVpdzA3RVZIYWw3MEgyb0xFS2ltOTZjVFRjMUl4Q0tUdFNuTkppZ0NUdlMwSHJTQ3FJV3d0T0NramltMUxFY2RhRUQwRzdjVUJjOUtuS2hoU2VYNlU3RVhJZ09lUlVxcDNwelI0eDNxU05DMk1kS2RoTmpWWE5XSW9nUUtVeGJUd09LdVcxdXo4TDFwMk01VDBDMmd5Y2dkSzE3UzBaaU1kS2JhMnJCZ3JLUjcxM0hoSFJJcnk1UnJ0bWl0bFB6RlJsbS8yVkhxYUc3SEpVcWRpam9YaHU5MU9ZUTJOdExQSjZJdWNmVTExOGZ3ejFSQ0JjeVdsdTNkWGx5UjljQTEwbW82emE2VkVsaFl1bHVveVBJdHprakhkbTZrNTYwdHBlMmx4Wm1hNW1sVlVRc3l5TVd5QU9TS3ljcFBZeXN1cjFPUjFUNGNhcmJEZEZIRGRvUmtHM2NQK25XdUt2OUxlMmtlT2FKa2RUZ3F3d1IrRmV3YUpxOEU5OUhaVzhrZmxNM3loaVUzQStnOVI2VnNlTHRKMHEvc3l1b3lwQktnd3MrUG1RbnBuMUh0K1ZDbTA3TWZMZFhpejVwdXJaUVNOdk5aVXNERG5GZDc0aTBhYXd1NW9KZ3ZtSWVxbklZZFFRZTRJNXJscnFBNEpyb1dwZE9wMFpneXg0RlY5bGFVMFpxcTZZb2FPdU1pcnNBN1V6YUNlbk5XR1UwUnBseFUyTkxrSlE5cWprWGIxTlhaRndwTlZYUXR6aWsxWWFaQVJUVFZsb3ZseUJVQldvc1hHUXpwU0htbEswaEhGSTBFb05HRFJTQWt4U2dWS3ErMUhsNTZIRk81azJSZ0NuSVBtQXBWWG5tcFVHS3BJVFk5UnhVeXJucFVhOFZhaUFBM1Zxak9Uc1JiYzhFQTArTkFPMktjb1ZuTzJyY01QbVl4MHAydVp6blpDUXB1UTk4L3BXaHA4ZnpZRkpad0t4WlJrSHFQU3IxckY1Y3BIdlJheHpTcVh1alR0SWdXQUE0RmRYcHMwa0U0YTJ5QmJEcDc0NUovejJGWk9qV3dlZURJK1ZuQUovR3JrcjNGanE5M2F5cVkxYWJ5M1U4QWdIdldiMU9XVDFCa2VTN001TE9YT1N3NnQ2a2ZqWFF3dGJ4YUJPYmp6SVFxbFZEWU85ejBZZHdCVXVsTEJaTk5CTXNVN29UNWI3eDgzSEhQdG1vTlBzcjI3MWU0dTMwK0daQW13by84QUNTZWNIb2VNVWdUT2N1L08wKzJ0YnhYRE41dUVaQmtaQUJ6a2NmNU5iK2grS24xUkxxdzFtSVNXc3dMQ1ZmdnhrYzVYUDU0L0N1OWs4UDZicVdtUTJNa0hsVytjZ3g4YlQ2aXNZZUhiUFRJNU5NbWpDQzVkamJ5TUF6akk0NTlPS25tVWpUbGxFNXZ4WGEyTjFvZHBQcDh3bVcyVllES0FRV1hCeHU5Q0R4WG10OUVGM0QxN1Y3SEZwcVcvaDIrdEpncll5M21nNUdlT1BxUDYxNXhlNlUzenVCbC80VnJXbnNRNVdadzA4ZURWWm9jOG11cnVyQlVoVXlvVklIVHVhdzd1TUp1S3JnVlowMDZ0OWpLa2oybmtVa2NXNC9MK1ZXZG9ZNUlKeDJGRndGRVNGQnNJUHpldEk2VkxvVlpvbUF6NmRhcU9jRDVhdFN6Q1Z4Z0hhQnptcThoR1BscVdheHYxSVM1eFViRE5PeFNNT0t6WlNJeUtUSEZPeHppbmhEanBrK2dwRlhJU09LVlUzVkkwYkRraW5BWlVBVUR1VHJoamhTS2NZK1BlbDJET2NWTXFacDhwRnloaGxjaXBNODFKSTY1SUlCUFkxR092Tk5BUEJIcFV5ZmR4azRxSUx5YWtYanBWb2xsbTNpSllZL0N0UzJqMjdpQnpXVEcyTWRhdHd6UDkwTndLMVRTT2VyRnMxclZmbkN0eG52V3piVzRZTXlJV2ZIZXNPMlBJTzRuSFBCcnJORGxqa1FxaWt5ZXA2WXB2WTRwWFVpZlJwR1JsK1hIOUs2L3hwcFUrc3hXK3MyVVJmeklsU2RVNmx1bTc4K0QrRlpjZjJUeXZMWjRvcDN3U0NRQ2ZRMTBmaDNXWU5LWkxlL2JkYXlIQjU2SDFybmxmZEUyMXN6allyTzd0NFZTNWhremNqYkUyN28yUjFIVWpIODYyTFhVNWJIVmJlS2VUYnVJaG1iSjJNTTREWTljWjVyc1BFWGg2MDFNMmw3Wnp1alFrS213OEZTYzhITlQ2RDRkc0lycFpMeTNpbGtWOTBjbjkwWjZWSE9tZzVIeldOT0MzYU9MY0ZLcGduUGMrd3FhN3RvN3VPRkxsRmtrais3a1oyL1N0dThLT255Z0l3R0FCV2U4cVdVTHp6T2lBY0E5dndIYzFqZTUyY2lXaHpQanlXS0RTWTdheVVDWnNGOERwanIvU3ZLbjg0VEZwTWhSOTVtNkN1eTFmVUROZVNTdTQ1UHlnbm9NOFZ5WGljU1QycnJHeWdNUXhIUW5BNXJycHJsVmpocVBua1lGOWZSelN1aEtnRGdaclBtdGtsQUxENVNNQ3FVNkJWQnprazAxNzkvS1NQYUNGR09hdTV0R20xOEkrNHQ0b1VabFlZOUt5NTFEZENlVDNxN0s2VEVJcEs1UEo5YWp1cmRZMExJUVFCUXplR201anpRaGM0T2FyTU1acTg2Rnpua0QycXZKSGcxRE91TEs1SHRTRkFlMVRsRzdDbWJTTVpCcVNpTXdIYm1wYlJQbE9mV3JrQ0xNRHQ3ZGpVeGdFYTlQclNzSnl0b1o4MFpPUW9waXB0SXlPYXVPTTlLaFljMHJGSmoxanlPS2tYcHN4eWFJemdWTUVXUURrQmgwTlVRMlF6V3dhSTdRTjNXcXJRUEdBV0hCcllWTWpIZXNqV1N5M0tJcmxWWmVmYWtLRW0zWVdJYjBNaWNyVThzU3h5bFZiY29BNUgwcW5wcXhtOGpSQzdMSUNyQWpiakhJUGV0RVdra2NFTFA4QXhydUdPZTVIOUtjV09UUzBJVGtuaWxDdCtGTHRJcVZId05yTGtWVnlHN0Ztd25NYkRuRmFzT3JUMjc1aXdwQnlDTy90V0VDUDRSaXA0czRPVHpuR0twTXduQk4zWnNYbDhieTdhNUh5TzJEd2VoeHpqMnJUc3J1U2FNRnBIa2RmN3h6aXVjaFVidVRpdGkwdkJIdEFSUWVoT090VnVZVGlkNzRmMWk5c1FESGNIeTI1TWJES0g4UFd1eHNQRlZ1cEhtV3k3K3Z5eUVEUDA1cnl0YjdhQUN5N0FPRDZVRFVjbjVKQ0N2UTFEcHBtSHZMWTlsbDhaU2VVVERid0JVR2R6WlkvbHhYQTYzNGt1ZFV2ZHp5TzNPQmcvZCtncm5iZlVTWFlOT3d5TVk3R3FRbVZiaGl4UHBqdmluQ21vNjJHNVNscEpuUTZqZUMya2k4OExJMlB2a1lQNEN1ZHZyZzVielRKODM4T2V2dlVsOWVLVEd2RWhBK1JuTll0eUhMcWR6TTc5dXY0VlpjWW9iZFNCd1I1TzFUeUQzckprUXA5NFlPYXYyMXlra2tzRzdiUEZ1REt5NHdRY1ZWbVRESEpCOTZUT2lLczdFQ3N1Y1k2OTZhMHVRQURrQVZORkNaSkFGVXNUMFVkVDdWa1h0MDlwZlRXN1I1U0p5bU04LzhBNjZ6bEpMUm04SWMycUxiL0FEWXdNVkMyQm5pck1ZODJKSEdNbFFjQ2xXTkMySE9NOTZHVW5ZcWdaVHB6VERHeDZnOU0xcTIrbXlQSUdpbFRhQ09RYTM0ZEhodVVsbEtIOTBtQXdIQ250L1dsYTVOU3RHbXJzNW13dFQ1WWNIRFovU3A3eGNMdEpBSnJjK3l4MnFNMGkvTGpqSTcxejE2alN6NUF4eCtGRDBNNmMvYU81VFlFZ3FEZzFDNmxldFdaR1ZQbEF3ZSthclNFdGswanFUSkF2SHZVMnh4dExEQllaSEhha2NpQjBKQUlKclcxQ1Q3YzhjaXhpTGJIc0s1OUNmOEFHZ2xzb1J1UWVTVFdZMXRKZHJlM1R6UTdJQ1YyeVNiV1BvRkhldGdRa1Z6Y3NZYVNVNWNzcEovMWVlNXlTYzBwQlQzTnp3VExZdzMwemFuYW00ajh2QzRmYnRiUFhPRDJ5UHhyb3RZbXNaYmlJV0NTcEFrU3FCSXdaZ2VUMUFIcjZWeEZua1JsMEJLcmd2anQ4M0FyYXNKalBMY0FidHU0TUF4Qkk0NTV3S3VMMHNZMUtONXVwY21sdFl6bGxQekU5NmkremdWYlZHSjRCcVNNWmZheEp3ZlNxU0liWlRTM1VuQTYxYlhTN2cyOGsza3lDTkQ4NXh3TTlLbG1Sb3hLRllxQmtaWWJmejlLclJ2R0p3bHY1QVIxQlBrb3c1R1J6dTU1ei9LblloeWZRYUVJNHFaVGdjMU9JL1ZBTWRUVmlheWVNcDVrWlRjZ2RjOXdSd2Z4cG9UZDlTQ0IrU0NUdFBhcC9sMi9LYXRXdHJidGFYSmNrVG9GS2tIams0NXArbVdCdWIyT0hNWHpaSDd4OXE1d2VwcWpMbVYzY3BDUmxYR2M1cGhtYk9jZnJVeGdQb0QrTklZU3E1MjhEbWdOQ3RNVElRZWgrdEVaV0dTT1c0SkVTdXBZbjB5S1paWFBuWEppZUhhU2Rvd2UvWGtaOUt2NjNaMjhlZzNFbHd4UzRETDVFWkdkNTVCK21BYzByam43clVYMU9ha2NMcjExS2dZUVNTdmh0cEFLbGpqK2xhU1JlWXdIYzhWV2dodFRKZFFUWE9KQXhDdnUrVndweUFRTzVQU3V5MDdROWppYTdJMmo1a1ZNbmNjWnhVUlpyVmtvSzdPYXQydElIZDc1ekhFSTN3d0I0YmFkdlQzcm5kTzFhTzJkMm0wMnp1Mlp6dmt1SXkrVDljanRYZGVJaFpTVzhpWE5vUE9iTEtnSkFQcGtjR3VOdmJUVDN1cksyYThGckZzZmRKNVJZSTI4OEhuSkh2elVWRjFIUXFLU3Mrb3pTcDBsbnUzampXRkpaTnlScm5DRGtoUm5zSzBVdHpMSUVBSlp1bFZQQ21sbTQxaUJSSkdVSUozWk9HSHBYcFg5Z3hzOXJNcStWNWIvQURmTU51M0JweDJOS3RTTVpXT2EwbTFFTWlvNTZmZkh2WFoyWXRiWFNMa3RxVVZ2SE9CdmoyTTU0SjZnRGovNjljanExOURGcUUxdmFzcmxEazg4L3BVTWw2UkRGOXB0b0dqa0xlWEpNN0JRUjFIQkZNNTZzWE5iWEpibDRaZnRVNmFsQXlSRlJIQ1kzVjVnZXBHUmpqM05jM2RTTkxJVDJ6d1BXbi9hQklZZkxnamhETWNsQWZ5eVNhcTNOd1V1Zkx4dXdRRGs5ejZWSjAwbzIyUTFsTHZ1ZGMwNWs0enQ0K2xXR1FqT1IrdFZybnpJNHd3VWVXVGdIUGYvQUNLVHNhclhZa3ZZMEVZejhzd0kyZjdXVHpWclNDWXd4YnlwT2ZMVlplUVNlTS9nVG1tMmxrMTVOSEdjQnNBQTU0TEgrVlJraUdaa3VJU0ZWZ3Z5dHlNZGVlbk5HekplcXNhUGtyRU4waU1RVDFIVHZYTXRPeVJYaUkyMGwyNU93WkdjNE9SdVAwNlYwRjc5dHNCQk5QQW90Wnp1aUN5S3hZWXlDY0U4NDlSWExUeGw3aTRkaWk0YzVWbXdUeWVuclVTYWFMaEdVSHJvYWVqcG5SOVJEWUNzOEtGbU9BdkpPZjByUThQVzZmMmpmSkd3a2pSQTI0TUNPbzc4VlIwdTZ0RTBhOXNaMmRKTGlhQnhJRjNCRlhkdS9tS3VhS3NFT3Azclc4cG50a1FmdkhYYVNNZ2RPYWNYc1p5VDk1LzFzanBJOVBkMEVua1lpVTRhUUE4NXJMdGxnLzRTRjdWcFVFckFOQ0J6dU9DQ005amtkT3RTVDZtSTJsZTJJamhSTy9PRGc1NS9sWEdXVHM5d3NrTHV0NmQwalNzZWpaeUNNYzV3RG1yY21yRVVxVG5lNzZIbyt1V3pOYjM4ekZnU1MyR0hKN1ovV3NIVG9ZWHUzdHJrZlozZEFpa0xqNTl3SXlPMlJXeXMxemZhTWlCV2FTUW5BT1BtRFlKeitCcVMwOE9OUGVBUnloWlkwM3k3endTT2NBK3VPMWEyWngrMGpGV2t5ekxweVprSG1xY2hnZ09Belk0NlZKRkU5enBzZHhJc215M1FSTzdmTjBKL1RCSEZjN2ZYRWw1cVpMN05scTI1U28rOTA0L1N1bnZZN3V4WDl4RnVqY21VRDB6amozNjBXdVh6Y3E5U3RaV2t0enFDd1drYnNzNEtxU051L0hQR2VQVDg2czZscGtsc2t1OGVVNDQ1N2ZsVmRkUXZJTk50M2tEejNlMWxXUjVNbEIyd1B3Rk5tMW1XRTJ6WE1mbnd1NVVsbjRQUTl2YzBlOGpQbWkvVXR5MlMydHVaWnBFd3FCMlVaTEFmbFdMWmt6K0hiMmZjb2RKR1FJT3Fqai9FMU5lVEJZcEFza2NnblU3VkJ6M0IvT3FrRnJKYVdVc2J2ajdUSHVWRndlZmYwNlU3QnpKTFhjcDZCYnRMcWRzV1lZREh1UGxHT3BIcFhRK0tiVGJMcDFsbnpmdExNbk9PTWxSeFhNdHFNbW1XWVJZa2tsbVFnc3c1VHFDQitkWFBQbDFuUnJkNTNZM1VET09lQVJrWUEvS29iNkdrb3lsSlRleGphUlpDNGxtYk02K1hsd1VpTGo4Y2RQclhvVGFoSFl3UXh3VGpla0tsT2VSdVRHZnJ1TmNsQlozZHJDZkxra2pFeDJIWklSaFRqbkEvR29MaVRiZFNLMlBOVW9Bck1NNXgwb2paYmxWazZyU1hRcjZ0ckU5NDhzZDg3R1NGMkFrNUpiT01BbXNXYU1XdmxTMzlzMHNVNmxvVHZLNVhlUVc0UHFDSzFMNkdOMHUyODZLSzQrMGJsQnpsaGdEajhhejdPQVRNcXVSNWtROHhTVjNmS0NTUmpwV1UyMmRWTktLVmpyZmgxcXVuYVpwTit0MHl5enpUeHh3cVFOM1J1Y2RoNi9VVnBlS2RXdUcwRzV1YloxQ0ViQ2hJNDVDNXgrTmNIZTN5UzZ0QmRSUlF3K1N3NGpRb0dHY241ZTNjVnRhbGV0Y2FITXF4cXNkdys4WUdRdUdIcnppcWpKeVJuS2pGVk9idXpBVVNXbDlFN1lMQTVZcklHREFqbm11b05qQmQ2UkxjUGNTSklxL3U0d3ZEWjU1OUs1aVFKSVdCQ0RhcEEyZEdiUFgyNC9sWFQrR2xsaXVyV1l3dzNrYlJFTkMyVzJqb0NSMlBBNXBvZUk1bkc4ZDEvVmloWTJabHVJbFhhSDNBWUM0T2NkUDgrdFptb0pQOXBtM3B0WlNVUHNRU2Z6NHIwT3kwdVdDNWxtbW1NY2JFZVV1ZUZZNEE0N0h0V1JxV2xlVjlxbW1LRm1rSEJHRGtxVGtmaVAxcVdyaWhYU2xxVnJiU3hOYXE0bGpNckVmdXllY1l6bjByTDFLeE50ZFRibEFWaGhTM1h0akh2VzlaYXZieEtJWFhQSUxvWDRiMHgrSHBYR2F2cmttbzZuQk1JREhzVUo1YU9XM2UvUDRmbFEya2pTbXB5bHRZaXNOY1R5THlTNUFFOHNYa3hxZ0lWZWZ2ZnJXdmFYZHJQRmJoWllubDI4cHV6bkh0WEdBRGI1ZzM3Q09DUjE1cVd5YU0zMXVjTWNTQW5KOTZ4VTJkVXFNZDFvZFhGcDQ4bVNZcnRXTUZteC9GL25OWmNYbnJHWXdGMk0yZHpSZ25KLzJpTTEyRU51OXhGS0lRY0ZjUGp1UGVzeThzQnMzYkFoQjVKT09LMmxIc2NjS3FidEl3YmFIZk1OMjlnVHRJakdXUHJnZXRYbFJMTzRPVnVZNGxaU3dsVERoZmNDcjJsMjgxbGN0ZHhzMGM5dXdkQ3ZVSHNSVkx4SGQzRjQ4bHhkRnpQUEx1ZG16eXVPQnoycVZwcWF1WE8rVkNMZlNhaDU2eVlXSklXYmJqUEk2RW44YXpMU0IxaU41SXJMYTh4K1pqUHpZNmRSNmluUm9pamMwalJsbHdSNjFjRHQvd2pNVUpIN28zTG5JUEpPMWYvclVmRnVWOER0SFpuVHdSdHFOaTBpTUZqdG9JNUhkbnh3UUFQcnp4eFVzSGlpWko0L0tFUjJnQWtuSHJrMXpsaGREN01rUnVXakFVb1FwRzQrZ3dlTVp3ZlhyVWtOenZka2wyeUYwZGZsQnlEampQclZxYlJ5dkRKNlMyT21zTG1PLzFWYnhMY2JISkVrWUF3cHhnY2VsWVdxZU05VW10bld5aGRiWkZaRm1aYzdWM0Q4T0NNYzVyYXNWdExEVVozbnV4NWtZUms4bGNxY3J5Zmw0R000K3RlYWJ4bHh6eVR4eGpybWxPYnNWUW93bEpwcTlyYm0vbzJ2M0ZuSWpwYm1WU0I5b3lTUXhKNEk3TCtGZWd4Nlkrc2FIQmNXTWJQSHVNaTVISVhwNiszU3ZPZE12NFlORHVyUjRvVEpNNnNydEhseGowYnRYYmZEdS9nOHA0ZFV1SlRhckNSQVBMTGJYeWVtQ1BYcnpWUWRsdVk0eWs1ZTlCV2FmM2tMMkd4WVpZREk3QU16bHlGQUFHZU9lZWhxanF6UGNyRk5DVEY1akIvTGp5dTFXL3AxcnY5WjBtR1NDYUN5YkJqeXFod0ZmTzNrRmNuL0pyakcwaTRqVjNsaVlSVzZBdmdZMjV6Z21yV3FPV25WVGQ1YmxMeElsbzgxcUxkbllDRmZNNDRERWNpcjNoZlZiR3poUzBsVm0zdVNTeS9LdnVUMzVyRHZWM2FiSklwRDNEc2hMZ2M5RCt2VE5aMXJiVFMyOXpNUE5ZeG5HUWZsejNKOUtpK3AyK3ppNmRwTTlFMWZWcmZTN2RJSUkxbXVKRHRrNUdZdUJ5QjN6bk5jVmJqN1Q0Z2dhZVZCTTh5WkpHQURrWXorRlpVZHcwSWxPMGplQnRiUFVqajE0NzgweFc4NHM2VHBFRkF3SDNaSngxeUFmMXBTbWFVc09vWE9xdlk4NmtKRVR6REhjRWJlaXNOd3hqSFNxcmFOTzBWN2NSeG9VUk43cWVjZk1NQ3FKMTFyTzVoVVBieWdRN1haVzNEZDFCNDc1L243Vm5ueERmeEM0UzF1UDNVNktyaGxESDF4a2oxelVjNmU0T2pVK3hib2FVd2p0bHViZVRUNHBKbncvRE1QSkcwOEFmOENCNjlxbnM3ZTR1YlMzRVlWb2pKNUNoVDh4ZmJ1eVFUbnQ2WXJLVFZJYmtSUlhNTWlJcWtsazUrYjZlbUtrZTZqT0h0NXBCUEd3WlcybGNZNmMwNHRJMWtwUzMzTm1TMGY3UkpMZGJRMmQwbVRqQUZhSGh6VjdheTFXVzN1SkloQUlDVkk2a2prRFBwUzNGeEhkejZmRkxGR1h1b0V1SkR0SlVjRVlQZnRXWDRuc3JXdzFTQ0Z2SUFKSzRYSTV6NzgxVTVyYUptb2MyaytwWWw4V2pVSVhTNkxXODVmZU5wK1FMaklHZXVhWnErb1hCMGtUR2FPZDhMOHhPU08yUDBybjdtQ0pKWTNhSmh2TEhDODU1NDVKcG4yZDB1YmlKNG1pUUhCUXNHd3dQcitkWk9iMlpyR2hEZUpZT242ak05bElKN1l5WDZrUkEzRVlLZ0grUGtiUCtCWXpXZmQ2TmQyVzJTWHlSOG9jZVZjUnZ4alA4SjYrMUc0QnR5TEhsRDkxd0dVODl3ZXY0MU5wMTJvdVdhVzN0U3V6YVEwS2tEQXhrRDE5L1dzdmV1ZE4wa1V0VGdnc3JsNHJhNGl1NHhHamI0eDh1V0FKSDRIajhLYkNzUXVJdGpxUUhISUdQWC9BZm5VVWZ5QlR0WVNBWklJd01aNHgrdEpDRHZIQTZkZmVoRk5hSGJ3YXZhTGNlUXNoTEZ0cmYzUitOWnVvYTl0MVNTTUtzOXNueXFPaEo5YyttYXdMVU5MZEJwTjVENVVtTWZObkhZVlpzNFJKZDI0TVc4U0RHM3pBbTQvN3g2VnM2bWh5TERSaSs1MThOMWEzQTh5SzVUeTlwM29XQVlaR2VuclNYdW5QY1c2RmdBNUlCeHdOdlVjZXRjbk5wclFLa3NselpzWkZNZ1dPWU95NHdjRURvZWVuMXIwalNDbW8yVVRSUnllV3c0ZGgwSTcvU3JoTG5PREZSZUd0T0wwT04xRzBPbnV4UU93S3NqRWpwa1k0TlZFdDVXdFdTTXNZMGJjQVIzNlp4WGVhbnFHaHlXczYzZHlna2hVbDlveTZrSHBqMTlxeXRGMTNSakdzbVdqamVVSTZ5TGh3RHprQWRSNzFNa2t6ZWhXbktGM0ZtSE5wWVhTSVppa1NTZWI1WmJldVR4bjFKeCtBb0psc2RHTHh2RXN5VDdmTGY3d0JBNUk5SzFmRWNWbGVXOHQxcE1vYTFCKzhHRGJqblBIb2F4STdPU1paU0hWc0FIYU9EU1RkdFRhTFd6ZlVxSFU1bW1XNW1kcGdCdFpReEFQUTdUeDA0clBqbUVjTTZHQ04vTVhHNGc1UTV6a1ZvSlpTM1laWXM3aHlQTWRRTWZqMzQ0RlY0TGNNcjdvblk1R0NweGo2OFZOcm02Y1ZzTEdnVzFHWXdXN04zRmRMb3Vveld0dlpReDNFZHNISlZzU0E3aG4rSWRRRDByTUtRblNBalJrM2ZtRWh5L0FIcGoxOTZraGowdWF6ak1kMGkzVFNiWlBPVUtxOEhHMzE2ZDhjNEhldFlxeHkxR3FpMmVqUFU3VFg5TzEvWGJvMjF4alZZaS8ySko0Z3BkbFhLakk0SnlHKzk3VkJxY3QvcTFwZVNhakNxWGJSS2dhMUN1SENIbnpOcE8wNEk1eFhIK0JibXd0dFlodkpMMHhKRVZTNGxraE8ySGRrWk9ldklyc0w2MXR0U2lqbjBxTlp0UnZIbXVQTVFISlE5SFhHUFE1SFVjL1NwdlozT1QyQ2pKUnQvdzVoNi9aSFRvazB5NHR2MzI1SjVHeHRJTElBRngrdWF3bjA1b05IdlBNaUt6ZmFBRWJISVhhZU0vVUExMk4vTkxZUjN3OFJUcE5ldEJFa09QbWJBeGpKOWdNZW9yU2cwU0dQd1ZxRWsyOFRUQ0NlMUQ4TTZzVHVJOWZ3OWFxTmdyVkpSYVhtZUwzOFpTS01IT0F4Qkp3ZWEwL0Mxd3VuL0FHaTRtdDdhOXRsS3JKYXpCaUpNNUFJMmtISVBQV3JIaUd5bHR2Sjh5SW9XWXN1VnhrRWNHcTl0Wi9hSUxvZjZ0VUNqZms5eU1kUHJXYjNzenZqTzhPWkhQVC9OSzJGKzgzQUZEVzgyMVAzUndlQlUwc1orMURJSlFNT2xhenhSUXMweXhYMW91N0MrWkg1aWU0M0R2bWpsdU9WVGxzWnZuTEU2UnlRQ0VxZm1LS2R4SGJnbW50Y1dwUkozbWNPQ1EwWmhQSTdjNXFvZ2Z6REw1WWY1M0h6ZEQ3Vlh1dHdpdzBaWGtkdXZGUmRyWTZWRk10WGVyVGVlSHRabVJSd01MdDRIUWRTY2ZqVmU1dm52SDN6czNtRmdkMmVuYW9JWXhKSnRmZHQ3bFJuRmFGbmF4Q1FoYm1KSkRuYjVxRUEvaUFjVUs3RytXT2hzYWMxdmZYMXF0NWNlYkN1QVFueWtESHYzOTZuMTJhemhsbHRyUnByZVNFbFBMa2szYmoxNDQ5NndRczhGcExKdWd1R2pKYkErWXJualBINGZsVkJ6SkpEdmFVRTlSa25PZnhvZTl5WXdXeTJOS1NXTjVwdkp3eWtyazQ3OGRxampNY1JieldkUWU2cG44NnB4enlXOFJqaXlBNCtjTW9JSnBrczhrd1h6V0xZT1IycGN4WEo5eHFoM2x2SVpJYldPTmdxS3NZSHlzVkdNa0h1ZXBxZTV2cnE5Q3h6TEVpSTVaVVFZNTZjVWx0OW1ubWhpdXJxR0NNNVV5S0MyTy9RZGZ3cXhKQlkyMTVJTE9TNHVSSEtvUnZzN0x2SHJ6MCtsRjB0Q2VYbTk5b3psdDVJNUI1Z0tzR0xZSTZHdENPd1NieVJLN3VubEVqeWx5Vk9Ud2EwYm1LUzdaM0ZsTnU5MlJmeDYxZ2FoTmNRWFFnakx3YlYzWVZ4azVQcmlqWWhOMU5Gb1c1b0xOSHQ0cmZ6MW5aY09KR0dXUCt5QjI2MVpzNzM3QzhjYy9tTHQ0UW1iWXZ2MHoycklodFpibVhlMHNraFZzZ044Mkt2WEthcnFSU3lsZ25lMnR5WGovYzQyNUF6OHg1UFR1VFRVaVpVcnBSZXE2bEM2bWx2NzI1a1pZL05ra1k3MTZkZTJlMVFtR05RVE1TV0E0d01tdDFQRDJveHhvNzIyeU4xM0kwcnFpc000eUNUNjFSdllJeEdDRVAxR0tEZU5ra2xzVjlMTndGbm1peUZ0b3pJMjdPQUNjWUE5VFUxcHJUSmVOZXlySkxjc3dBeGdMczdyakJQNDVxSjF4RGNKYXY1Y1RERFNITGI4ZGhnZEtwQkJFd1Zwb3duQkpISjllMURZY3NaWHVqWmZVSlcxQXRxRnE5dkdDU0FrUjRKN21wNEpMV0s5UnBaTnNUakhQR2F5cGIxSHZYa211cnVaZk1EcWpNVzQ5Q1NlM0hhcDlWMWY3VnJGeGUyZHBGWitZUTNsaEZZRGpzQ01BbnFmeHBxVmpKMHJ1eUg2cysrNW04cDFlRGVjYmNFSEgwNjlldFY0OVE4cXlGc3RyYkZmTldYekNtWHlPMmV3OWhWZDcrYmNHMnA1bWY4QVdiQUNLSjFsZk1zakJzOVhWZU0vZ0tmTmNweHNyRithenY1TGVYVkV0a1d6YWNzeEpBRE5uN3UzT1NBVDZVYVRyRi9wK3BSWE9tWExXMXlqRm8yUnNLaGJnakJ5TWNuZzFTa2VRc3Z6OFkyRUx4M3pnL2p6UkVZbmxPMWRnQ0hoVGs1QS93QWFOek5YVzU2LzRzaSsxYWpmUzNkcXBrYUtIZElraFB6c0Y1UFlFODhlcDYxYTFVUzIranl4U1RYQU1VVVFFTTBBRzBIR0NwQjl1b3ArcjZOZDZUTGRDOXRtdTdMTVVoa0pMQUJncFU3dTNjYytsZEQ0NE1PcmVIcjFsbHRyWkliZTJhTlBLSHpzRVBBYk9WT0FjNHpuQXJTSHZSdWp5Y1JGcXVvVDBQUE5TMXBkV21pYlZTYmk0dEkyaWFVRUsyM2FkZ3hqbkhVbnJ6aXRIdzc0WHU5WHNKMjhQU3BGTXNTdktqVEFPL0IzTXFuR1Z4NlpybnRURXRyYldtbm16aGppbGhSNDl2enRJRHU1SjZrbm5wNlZlc0h1OUYwNkc2c3A3aDFMZmVpLzVaZ2dncU8rYVRTdlpqYmx5WFRPWG4wODI5Kzl0TGp6RmtVTXZwbkZTNnVxNmM3V1ZuZVg5c1pDR2VDVldqR1I2cm5COWlLN3ViUnRMdjdLeWwwWldqa21VUGZMTTR5cktCdUtaNkVudFZyK3pkRnQ5UWxpdDcwMzFyQWhKczc2UFk2a2pHVTdFalBHQ005cXVNYm1Vc1U0YXkxc2VVNlZkWEZyc1dLV1BhSlhrRWNveWhiYVJuQjc0TlZOWGxqbHRJZHRxSVhEQWtxVGh2bEdPTzNjL2pXOU5wMXNpUm1hVUtKWE8zNVQxS2x2YnB3RDlhd2J1QW0zQjNaT0VPUFRqaXVSNlNhUGVwY3MwcG96WUVmejl5YnNZeWNlblNpTnloK2RwQXVEamppdEJvNEZ1bFcya2RsOHBTZU9yWStZZm5VOE9tNnJQcEZ4Y3dXYnoyRUxBeVRvbTRSNDZaUFljMVMxUTV5U2RqSWlsZmVBQ09lbnZWV1lFeU1DU2NIdWEwaVlacmlSMmhFVXJ0dVJJK0ZUcmtZcXJJM2xTbGdxbDFrM2ZOeU9PeEZLV3hwVGQyU2FmTDlubnRaV2pXUlVKSlZnRGtmalZtT1N5azFtQ2E3dG1XeFo4eXhSSG5hU2VuNlZTSzcwamJnSEJOSktrc1Z1aE9jazVCOXVhbG91K3ByVDZ2YlIvWnZJa053OGNtN2FJeW9QQkg5YWhtMWRwcHBKR2ltVXNSOHNZd1FSOWVuV3NrbmE2TUR6blA2VWp6SDVpV1B1YzArZG1hcFJYUTNsOFEzWk9JNDNISDhjblA0NEFyUDFEVXBwcEJLOXZDa25Ra0ZpVGprWnllUlV1bWF3ME1xeHpFbUE4YjR3b2RmY0U4SDhhMXRZdWJPL1NHSDdJWXlnQ3ZJOGdaMlA5NFlVWS9XcXM1TFJrSnFuTDRkRFBqMWpWWlcyblVaNGtib0lRRXgrUUZWYnVlNmtaaGNYbHpLaHovckpXT2ZiRkZ5eVdOMUpFTXlpTnZsWUQ3eTlRZnhGWjAwcG5qQVJYTEFuZ0ROWitwdWt1aUpJSmxXYVVZVVlQeWxnR0FIUEhPYTNiVDdacUVqSmJ4UnpLaURmNVNZWFBzUngwcmxWM0t4eU1FZFIzcXphelBESXJ4TzhUOVZkR0tzUHhGRVhZcWNibTQ0VzJpS1hDVHhzN2ZLQ21SbjZqL0Nvb3JYekVQbFlrWWc4S2NuOHV0SkpyK295L1p4ZFhEM1VkdSs4Sk1jNUpHTTUraHF5K3AyRjN0RnpZdGI0UEx3Z1AraHhqOEt0MlpsZVNDeTBXNHZwZkxpZUtFZ1pacFgyNC9yVW8wYU5Md1EzdDhxbzhIbSthcU1SbkJ3dURqcVJqUFRtdGZUckt5dUxjZjJSclVyWHI3ZGtheTRLZW9JUEovREZWOWEwZTgwZTNFMTFDTGlPU1JZZ2VZMjNIT09PUWFtenZ1UzZpZnVyY3hydTBzbFkvWmJoeXE3TUs2OHVUbmR5T21PUHJWWTdtSVJWS2p2Z241K2ZUcC8rcXJkeXRyNWlDRm5pYlB6Q2RkdVB4NUg2MVBQYjNIMlZJdnMyNVRJR1daUG1BenhnTU9NVmNSTjJTSUpMY3Bad1NtYU03NUdVd2o3eTRIVS9YUEZhZXFUNlJkU1FRYUxZU1c1VURmSkpLWFp6MzlnT2YwcWhEQkpMYnZJWmsyb2RwVjVNc2NZNEFxVzN0ZklKbWNsVkdWekhnblArRldtWVRoZHFUZXg3SjRRMWRmRWxqUHBXcXFadGEvczlzbVdRb202T1hpTXBuQitROEVjOEVWeG1yWHlKcHR6REtXV0tabzlwVTVDa0E0T091UHBWN3hGcGQ1SnBIaDI5dUwrMUVYa21XQzd0b3laTUFLd1NVREhJSmIxL1drbXZkSzFEdy9MYjZkQ1o3M1lYZGxYbGh0WE8zSTdjOGVsVkI4aWFXeHpTZ3Fzb3plNk1ueExxcnlXdW0ydHltNTRiVkkwWU5rcUFTUXlIM3owUFgyTmR4OE45RzFBZUdkVHVyY3BjMnJSNzJSVjJ6STJmdnFTTU13NmJUMTlSWG1GcjlvMUNWWXl3S2hRb1JnZDJQVVlCSS9sWG8zZ3YrMU5QOEphMklQRUsydUZBUzJkRnhLQWNuYVR5cllxdDVYTU1VbENqeWFmMXFjcktieHIyN2dudWpjemVhN0xPSXpnTC9kUGRmZFNPS3BhbHFpWE15TGVMSUpZSTBqVmdUZzdSeHlLZm8xMHQvd0NOSW12SjVWa25uQVdZRGFlVHdXQy96RlB2clMxc1o5WnRidTJubkZ2S3krY3I3aHVMY1pKNkN0RXROREcvTE8wMXJaYmVlaGJPcTI5elkyRnRkaUs2Y3dBZmMyRk1zUXFFbklJVUFjOWVmYXVhOFN4blQ3NmV4ZTJrdFpvM0FsaUozQmNmM2ZiQnExb1ZqRGVhM0RiQzlodG1MYlNrempJSHR6eitkVU5lMUdPOHZaeEc1ZkVyQXVWK1k0R081NkhGY1V0Wld1ZTVUU2hCV1JWMHl3V2UvaE1lN0RFcVQ3NE9LdTJjOTlhNmRORGFYN0MydU1yTkFHSURZN0hzYXVlR2JpMnNyZFo5YXNFdWJTZGxqUUxJUE1CNU9RUFQ2NCt0ZFA0czhFNlRhNmN0N1kzazlpc29ES2txbG84bFF3RGRkbVFSemtqbXRvUTBQUHI0aEtzb3ZaK1YxYzRTZVo1cDdhT1dCVktibEQ3Y0Z1Y25KL01WaDN3QW1uVWprT2VmeHJaRU4xYjNOdjhBYjQyRnFYR0pjRmx4bkpJSTRyTDFORDlwdUhSU1lpN2JXeHdSazRyT1N0b2VsUlpHSXkwVUpHT2g2L1NyTnQ1U1BGOXJWbWp3UTIwODlPUDFxOW9OMUpwbW9hWGV3UnJLOXVWbEtNZUc5cXZYMTVaNm5yQ1hGNmd0SUhqMkhDN2NNRXdHTzNxU1J5ZStheWNqVm80bDVOd0FUT2M4Y1VCV1p2bkdCOWF0V2QySWxkWGhnSUFKM0ZNbW9MdVNPV1F2R2lRZzQvZHJuQTQvclQ2RnJleEVuRE9GNUhhcjh0MDBoK1lqcDBBSnJOVnRwOVBwVnpnQWZNdjRVUklxTFhVa2x0Mm1qRXhPRkM0SmJqcFMyQ3libEt2SjVhbk8xV3dhV0lKTnRFWlpIVWNsdWQzMEFGYVgyVGJGa1NLemZ4Qmp0SDZVd3ZwWXhBVEZLM2tGay9oeDYwOUxaMllGWXpNdjhXTWpyL0tyOWxhK2JxQ0lJWXBDWEhDUG44c2tacld1ZFB1TENNYkpaWTRKbTNHUGNBUDBKeDB4elZSamZVaWRWSjI2bkxHR1ZjNDV6L2RJYnBWN1QwdDVJMysxWElnbEgzVVpEaHYrQmR2eXEvRmJRZVlpWGM4VU1KTEZCRzI4QmlQVHJqcG1zTzZWaE1WWUJDT21TUmtldk5KcmxLVDV6YXZ0T3NvYllURy90eklPc1lPOG42RWYxeFZVNmhlVDI4VVlta2x0N2I5NlVsa0xLQ0R3Y0U1NzlxcHl6TEdBTS9OeHlPMUk1aUVhc1pXbHVIeXpISHlqNm5yblBYK3RTNURVRG9JL0ZiM0xNbXBXMmZsMmg3WlVVZ1k1emxTVCtkWGRHdGRHdTU5OXRyQnNaMllrZVlURTMweU1aK3RjV3JGV1hQM1NPU0QxcTNCNWJBS0RuSjVCcW96dHZxWlZLRi9nYmo2SG9sNW9Pc2dBMnd0TlZqNi9NaTd4OVdHMWorWnFwQmV4YVlSRnEyajNWc3dsWE9SdlhIUEcxc056OVRYSnhYbDdaQldzcnFXSUlkMndObGVPbkI0cnNKZmlsckY3cDZXZXZXMXZxRUVZMmw5bmx5SEk0Snh3ZS9iRlY3UmREUDJGUnEwN1A4Q0NiWDV0V2poczlNa2dTTzNReHBnaUo1Rko1NFlqSnorTllzelg5dEtzZHcwMXVRNFB6S1Y1L3dCNzBwM2htZlFaZE5hMjFTU1NPNEpPeHlnQ0x5ZXBKT2M1SFlWZC9zSzV0NDN1Tkx2d3NmWGJGSnVVai9nT1JqOEtkN29TaW9OeFNzUlhkdkdMbUpiU1l0SXlndnN6OHJkd0NPdjFyMGo0Y1dkaXVuWDdhdlpyZkIxM3NKNGxmYnhqSzU2Tmp2WE0rR3JmVXpjUnk2ZExwVjNJa2ZuZVhjeG0zY3Z1Q2xBdzQzYzUrbEltbzMrbnhUVzk1cE9wVzZiQkhJeC9lcUFlNUs4L2pXbE9TVXZlMk9MSHduVXBXcHZVdzdlOGowN3hER3NjREdDSzR5bS9BY0RQQnl0ZW5hSmN3YWg0ZThjeXJiQ1VTRk1sWnRyWUw5Y01OcC9BNXJ5SkZUN1FmTHVJSmxRc1FFZmtmVU1BY1YxWGhuVVpyUFNOWlNXS1V4WEVRQlJnUXA5K2V1YTFweXZvYzJPb1dTcUphcXkvRWg4SlJHUHhKWi8yY3l4emlRYlV1b3Q0em52amtqNlZWdW1nbHU3cjdjc1VWMFpwQ1ZXTmRwUFE3VDB4N1Uzd25xOG1sYTlCY1FGRjh0d3lKSVNWVTUvT25lTjVFdUw2NW5sU0I5NytZV3Q4Z0s1SFBCd2NmWG11TnhmUGM5cHlUcHFGOVRCbXRHaVNPWU1GVkdDWUl4K0k5YTZRYTNlZjJaZDJjOGorWE5DdkJKSFFBWjkrS3cvRDRsbHZyV0NHV0dRRnNJanRqY2ZUbm9hOUh2Ym5UNTRialRaTEJvN2toVXk2QlpJOEw4d1BQVGpobHlEN1Z0SGE2UEt4TWtwcU1selcxOURrcmgyMHhuaDAvZEVzOERwY296QWdndVFNQTlPTWRQUTF4OXhINWNzMFl5d1E0TFlyb05aaWtoU080amp1WlVsM1JxWlA0U3JkaU90YzdHR2trWnA0NUdCWTdnTWdaN1pQNTFrbjd0bXowNExYbVhVM2RMMGg3KzJoM1hWdFpScDhqUzNEN0YzWU9CbkI1Tld0UzBMVWRMczdlNHViWnBZaVNmT2kvZXhsY2RkeTV4K05aOGw4bjlrcFlwR01tWVNseWVjZ0VESDRHdHlXVCt6TERUcE5Idlo0cjJielB0RzE4S01GZHVNZW9Kem5OWlN2YzZrMHJJODRqallvMjBGVHR3UTFhUDJLZTNSSkpiU0tTT1JlR2tKNElBOUQ3aXFhUU1BMGdmRzBkZlhOVHRBV2k4emVpaHNmSU9LYVEyeXA1VzJRbzNEQTROV0hoVlFCNXU0OXdPZ3FPUkFqWlU1WCtWU3hxZXVBYyt0TkltVDJaYnRWa2d4dGt3R0FPQlZsRXR5eE0wZTQrNXh6OUJVRW9FVVFsbERBQmNnTDA2OVBhckZoUFpPWFM2aHVkNnR5NjhvRjlUamtmblZiRWJxNWMwZGJHUFZMT1NaRk1TU3FXVEhCR2ZUcWExTCsrdFhrQ295bkc0QkpGSUdNNTcxVG1zckc3V0piV040NVRqRWtUYjFiOE0veU5aMTlZWGkyeTNVcGVhMUJLQ1pWSlhJN0h1UHhyVlNjVlk1cFFVM2RzMFpudHBGbk04Q0ptTUJXQTZISTU0N0VaRmMzcXBBdncwVVlRQlJnSGtjZWdQYjJxekhleVFxRWp3WThjb1FYQi9QcCtGRjJuMnFkZHFJZ0l3QWM1Rlp6bHpJMXBRNUdVVnRVRzBzcThqSUliSDRWUGVMSHRpWmJab2d5L2VQSWZCNmpQK2VLMFpMRm9CRklyN1FvR1NyQWMrMmEwZkZPbzIxK3VuaUZieU1SMnl4czg2OVczTVcyKzNQNTVySmJuUnphSEpNQzZwajVWSHJqR2FHZ0pQeW94VUhxdGR4NHZqdEd2cmFiUGsyeldjWlV4UUhiSUF1TjNRWUp4elhNV01FYzc0aXdlZWVXUTQvRHI2MC9VbFRUZWhSOHVlVmZMUmkzZkJQVEhybWlHNEN1RmtVbHVnSTZaclJ2ckZZY0VzWStlTi9PUHBubXN1UkhKSktyTW45N0hQNWlndENXK3gwQ3NCa2Y1L3JWaU5wTGVkZnM4a3NNeTU1VmlPTzNJcWtFalpodEpqUCsxVmxUTmJQdktyS01iY25tbllUM054UEVXcHBINVU3eDNjZmNPTU4rWXJTdFBGeldmM0dsaDh4Y0hjL21CY2RCakg5SzVIN1dyUzdtVXgrbmVrTzJWaWNnMVNtMXN6Q3BRaE5XbkhRMk5mbnRMMUlwMUVUa3NxdTBTNHlvUCtSV3JJOXhiV2JSalhaVml3QkZCSk1KRkM5bEtQeUs1QmtqOG9FNEhQVVU2d3ZMdUJTWVhWaDNWMUREOWFmUHJldy9ZM2lrbm9qYWpTN1NmYVlZYnBzNS9kTnRQcmpIU3BML0FGU0M4aWtGd3BnbjRBODBFY0Flb3F2WjYzRWswYnpXVVVSVVlmN01mTEwraElPVk5iY0V1ZzZsdTh1WXd6TjFWenRPZnAwTk85K3BNb3Rib1o0SXVHaDhSYWU0OGlhSVNESkxBRWZVK2xlMStKdjdLMTcrMS90Z1JXV1dBNUNBc1Bsd3hVam9jNHI1OTFIVGJXQ0R6dHNpNVY5cFFmZFlkTWtjWXF6cExYYTZjc3VuNjB5U2VXdStDVnM1SlBRZlRyV2ltdVZ4YVBOeFdCOXBWaldqSzFyTFkwTlhudlk0cmUwdTNXU0sxWnpIT2gzQVpibmtkZVI5UldMSklXaGtYSllsdnZBOE5VN3k2bGI3cFo3UmdqN2d6d2tFTm5ya0dzNVpJR0o4cDlrbWZ1dUN0WUpXUFRTNmpVRWtaSHlzUUR6VjJDV1hDZ3NjS09BZW9wcWduQk9WSjQzRGxUWFQ2anBieTZEcGwwVmpPVmNNOFl4akJIWHJ6VXVYTGE1dEdQTnQwT0Z0czdUbmxSMVRzYWtkR2syaU1iaDB3UmdqNjFaU1NLSmVpdzQ1NXhtb3JpOGhZY21TUngwS2pGVmV3V2JZejdIS1YzQlNlM3k4MWJzYlZaRG1kSENBY2pvVFZOTldsVkJ0V05EMHpqSnF2UGN6WFRZYVIyL1FmbFJ6TG9Kd2IzT211SHNMZEVWVGJxT3VaRHZZRDBBNXFuZjZ4YXlKNUxDV2FOZWlqNUZKK25OWTBkc2dVTTdmVWRLaElBWGdaOTZiazJSR0ViOXk0TlMyQnhCYlJ4S2VnRE1jZm1hZWI2NW11STB1cm1hU0xkeWhjNC9McFdlcWwyd01BZXVNMVBwNEJ1c3kvTU1FL2pVcHU1cTRwSTJGdVZYaUNNZ25qSVBOU1RHZkVSY05LZjd1TThmV29SSkVHM0VnWXFlMHUvTmxaV2s4dEQ5MGpocXUxOURIYlVGdlRJeXhsUW0wNUJia2oycXpQTWIrR0tPNGxMckVDcUFrZkxrNUlIcHpWVWFlUE5JYVF0MUpOV0RZd3h3ckxJaWxjZ04zMms5UHo5cUZUWXBUajBMOXBwOTFNeUM1a1NhRkUycXp1U3lnZEFNSHA3VjAzaDNRTGNYaXZEYVJhaGNTRlZhS1IvS0pVZjNlZVQvOWF1YzArNmhnakVNRElQN3FsdjZtdW4wRzlhMHZvTGllM25NS3VHZkVKYkFIUEJCclpSVnJIbTFwVkx0cllyK09OSHZkUTFoN25UOURzOUthQ1ZrMnU3bVJ5dkh6cS95NDlNREJ4a2RhNWJ4UG8xeGIycjNXb1RHYTZralYxa2d0OXNhbk9HUmlPT0J6bkEvV3ZRUEUrdnBkNnBOYzJ6U1NKSTI4cTV3RkI3WTV4WEY2dDRqa3VyV1NCbGUzdHlOclJidm1ZRSt1T2FoeGlsdVRUbGluVmkxRmN2NDI3ZFRpSnJPV09KWmNCNG16dGRPUWNIQituNDFESElWKzZTUHBYVnZKWjNNTUpnYnlyd0ErWStOaFlrazg0NFA1Vm1hdEhJWldrYTFoTUk1REpnRWZVanJXYmpiVTlhRTNMNGtaWUlaU1NvYjlEVENpa2ZlQ24wUEJxWnc2NEw3a1RzcllESDZldE1rZU51RVVqMWFUazUvQ2thRWFsMFhBd3d6U3h5cUhiSngwcU1vTjJBU2ZmRkEySGh1dFNWWkU1VHpBM09BZjFxY3hvYkw1bEJQT1BhcWlSNUdZbklQcFNGNVl6aHNsZlR0UXhlVnlWSHVZb0dSSlc4cGhncGs0UDRVK0c4TUtvTm0zYjBLZ1lQMUJxTlp4c0E0NjByRldRQUROQ2ZZYldtcU5TUFVXbWxTRXppMlRxN0h2ejBBNUFxODloRmNFc1pWZFBYRzRmcFhOVzUzVFNsbEI5Yzlxc0twall2REpKR2Nmd3RXa1phYW95bEN6OTEyTDF4WXh3eVlqbUtNUDdqSCtWYmFXT3Q2WERiVDZWcUZyZlIzTVpjcEc0SkhxcnFlTTF6QTFLY09EY0tseWk5Tnd3ZnpGU0plWTh4b3kwSFE1QzVJOXQzV2xKUmV3MXpyY3psQ1o3c2FlMjRLV1ZRTWR6VEUrOHYwcVNVNFFqdldkamRzYXZDQThIazlhZWpjNXFGV3l1UFROS0crVElGTkV5SE5JV2NZT01BMHhDQW9KQTNIdWVhYUdHNG1takp4Z1lBNDVOSzQ3RnBwQXBPT2dQSDUxUG9Ram12NDQ1UVNyYnNnSEhiMXJPMmtkZWZlcnRoSjVMeHNycW1XMm5ieTM1VTF1VEplN1pHbE5Ba0YwVmhJbFk4Qkd6dUgrTlJCM1JpQXpLUjFHYXRmYmtnZEEvbm5jTWI1T3VQYXF0eE0wa21TeU91T0NGd2Z4cmJRd1Z5eEhjeXdnYnRqNFAwUDZVK1M1YWFSSGx3U2loVndNWUhwL1g4VFZBRW5wVXFuUHNhTGk1UzB0eVJrRkZPZUI3VnJhRHJGNWFYTVVkdkk1Vm01VHFQeXJFVWdqQitiSHRXOXBaS3c3MVhZUU9UZ1kvT3JqdVlWVWxIVkQ3elhsdXBaRGN3bU1saWQwR0ZPZnAzck51NUxYekE4dzh5SnhuekdVZ2UvUGFxY2x6QTVrYVpHQnp4amdONzU2bXM3TE14SXcyMDVHN29QY0NzMnpXRUV0TmllOVdPTzdmeThpUHNGUFRqMXA3M0VscVVIazdXeDk1dm0vSTB5VzR1WjdZaVM0TWlyenRQT1BwVmkzdlRLdmxzb0JDNHllOUdoYWJRa21vSmNEWkpibzJlK2NEL0dvR3NjNUtPUXZVTGpOU3lReHM2NFJSbnVPS2Z2OGpnc1NPMU8xOXhPVnRqR2xIbHk0UEpxUFlEeXBxYTZ5MDVkaGhTYXMyS0xza3hnZzFueTNadHpXVnloc2NBdGc0OVJRSkhJd1c0OTYwSkhDeDRWc0hvQUtvRkFlUWFUVnRpbEsrNGdibk94YzRQSUZJc2VUOGpEL0FIYzgwOERQRE1OdjhxSFlLd0RBUHgxNkdreCtnMVhhTjNKQXdlRHhVMGNvMmpjM3R6VmNNVnp0UEhwU25CeGtZOXgwcEpqYXZ1V3BHWGFjRWRPZ3FCMEd4V0dReHpubW93ckEvTCtsT0xNb0c0VXhXdHNmLzlrPSI7IC8qIHJlcGxhY2VkIGF0IGJ1aWxkIHRpbWUgd2l0aCBhIGRhdGE6IFVSSSAqLwoKICB2YXIgVFJBQ0tTID0gWwogICAgeyB0aXRsZTogIk1pZG5pZ2h0IENpdHkiLCBhcnRpc3Q6ICJNODMiLCBhbGJ1bTogIiIsIGFwcDogIlNwb3RpZnkiLCBkdXI6IDI0Mywgc3RhcnQ6IDg0IH0sCiAgICB7IHRpdGxlOiAiTmlnaHRjYWxsIiwgYXJ0aXN0OiAiS2F2aW5za3kiLCBhbGJ1bTogIiIsIGFwcDogIlNwb3RpZnkiLCBkdXI6IDI1NSwgc3RhcnQ6IDAgfSwKICAgIHsgdGl0bGU6ICJSZXNvbmFuY2UiLCBhcnRpc3Q6ICJIT01FIiwgYWxidW06ICIiLCBhcHA6ICJTcG90aWZ5IiwgZHVyOiAyMTEsIHN0YXJ0OiAwIH0KICBdOwogIHZhciB0cmFja0lkeCA9IDAsIHBvcyA9IFRSQUNLU1swXS5zdGFydCwgcGxheWluZyA9IGZhbHNlOwogIHZhciBzcGVlZCA9IDQ2LCBzcGVlZFRpY2sgPSAwOwoKICAvKiBGYWtlIGNhbGwgbG9nICsgbWVzc2FnZSB0aHJlYWRzIGZvciB0aGUgUGhvbmUgLyBNZXNzYWdlcyBzY3JlZW5zLiAqLwogIHZhciBDQUxMUyA9IFsKICAgIHsgbmFtZTogIlNvcGhlYSBDaGFuIiwgbnVtYmVyOiAiKzg1NSAxMiA1NTUgMDE0Iiwgd2hlbjogIlRvZGF5IDA5OjQxIiwgdHlwZTogImluIiB9LAogICAgeyBuYW1lOiAiRGFyYSBNZWFzIiwgbnVtYmVyOiAiKzg1NSAxNiA1NTUgMjA3Iiwgd2hlbjogIlRvZGF5IDA4OjE1IiwgdHlwZTogIm1pc3NlZCIgfSwKICAgIHsgbmFtZTogIktvc2FsIFBpY2giLCBudW1iZXI6ICIrODU1IDk3IDU1NSA5MzMiLCB3aGVuOiAiWWVzdGVyZGF5IDE4OjAyIiwgdHlwZTogIm91dCIgfSwKICAgIHsgbmFtZTogIk1hbGlzIFJvcyIsIG51bWJlcjogIis4NTUgMTEgNTU1IDM4OCIsIHdoZW46ICJZZXN0ZXJkYXkgMTI6MzAiLCB0eXBlOiAiaW4iIH0sCiAgICB7IG5hbWU6ICJVbmtub3duIiwgbnVtYmVyOiAiKzg1NSA2OSA1NTUgNzQxIiwgd2hlbjogIk1vbiAyMDo0NCIsIHR5cGU6ICJtaXNzZWQiIH0KICBdOwogIHZhciBUSFJFQURTID0gWwogICAgeyBpZDogInQxIiwgbmFtZTogIlNvcGhlYSBDaGFuIiwgdW5yZWFkOiAxLCBtZXNzYWdlczogWwogICAgICB7IGZyb206ICJ0aGVtIiwgdGV4dDogIkFyZSB3ZSBzdGlsbCBtZWV0aW5nIGF0IHRoZSByaXZlcnNpZGUgYXQgNj8iLCB0aW1lOiAiMDk6MzgiIH0sCiAgICAgIHsgZnJvbTogInRoZW0iLCB0ZXh0OiAiVHJhZmZpYyBvbiBOb3JvZG9tIGxvb2tzIGJhZCB0b2RheSIsIHRpbWU6ICIwOTo0MSIgfQogICAgXSB9LAogICAgeyBpZDogInQyIiwgbmFtZTogIkRhcmEgTWVhcyIsIHVucmVhZDogMCwgbWVzc2FnZXM6IFsKICAgICAgeyBmcm9tOiAibWUiLCB0ZXh0OiAiSSB3aWxsIHNlbmQgdGhlIGZpbGVzIHRvbmlnaHQiLCB0aW1lOiAiMDg6MDIiIH0sCiAgICAgIHsgZnJvbTogInRoZW0iLCB0ZXh0OiAiTm8gcnVzaCwgdG9tb3Jyb3cgaXMgZmluZSIsIHRpbWU6ICIwODoxNSIgfQogICAgXSB9LAogICAgeyBpZDogInQzIiwgbmFtZTogIktvc2FsIFBpY2giLCB1bnJlYWQ6IDIsIG1lc3NhZ2VzOiBbCiAgICAgIHsgZnJvbTogInRoZW0iLCB0ZXh0OiAiVGhlIGNhciBwYXNzZWQgaXRzIGluc3BlY3Rpb24iLCB0aW1lOiAiWWVzdGVyZGF5IiB9LAogICAgICB7IGZyb206ICJ0aGVtIiwgdGV4dDogIlBob3RvcyBmcm9tIFN1bmRheSBhcmUgaW4gdGhlIHNoYXJlZCBhbGJ1bSIsIHRpbWU6ICJZZXN0ZXJkYXkiIH0KICAgIF0gfQogIF07CiAgZnVuY3Rpb24gcHVzaE1lc3NhZ2VzKCkgewogICAgc2V0VGltZW91dChmdW5jdGlvbiAoKSB7CiAgICAgIGlmICh3aW5kb3cuUGhvbmVCcmlkZ2UgJiYgd2luZG93LlBob25lQnJpZGdlLl9wdXNoKSB3aW5kb3cuUGhvbmVCcmlkZ2UuX3B1c2goIm1lc3NhZ2VzIik7CiAgICB9LCA2MCk7CiAgfQoKICBmdW5jdGlvbiBwdXNoTWVkaWEoKSB7CiAgICAvKiBTaW11bGF0ZSB0aGUgbmF0aXZlIF9wdXNoKCdtZWRpYScpIHRoZSBjYXIgc2VuZHMgd2hlbiBwbGF5YmFjayBjaGFuZ2VzLiAqLwogICAgc2V0VGltZW91dChmdW5jdGlvbiAoKSB7CiAgICAgIGlmICh3aW5kb3cuUGhvbmVCcmlkZ2UgJiYgd2luZG93LlBob25lQnJpZGdlLl9wdXNoKSB3aW5kb3cuUGhvbmVCcmlkZ2UuX3B1c2goIm1lZGlhIik7CiAgICB9LCA2MCk7CiAgfQoKICB3aW5kb3cuQW5kcm9pZEJyaWRnZSA9IHsKICAgIGdldFN0YXR1czogZnVuY3Rpb24gKCkgewogICAgICByZXR1cm4gSlNPTi5zdHJpbmdpZnkoewogICAgICAgIG5hbWU6ICJHYWxheHkgUzI0IMK3IE5hb21pJ3MgcGhvbmUgKG1vY2spIiwKICAgICAgICBiYXR0ZXJ5OiA3OCwgY2hhcmdpbmc6IGZhbHNlLCBzaWduYWxCYXJzOiA0LAogICAgICAgIG5ldHdvcms6ICJXaS1GaSIsIHdpZmk6ICJIb21lIFdpLUZpIiwgYmx1ZXRvb3RoOiAiQ29ubmVjdGVkIgogICAgICB9KTsKICAgIH0sCiAgICBnZXRNZWRpYTogZnVuY3Rpb24gKCkgewogICAgICB2YXIgdCA9IFRSQUNLU1t0cmFja0lkeF07CiAgICAgIHJldHVybiBKU09OLnN0cmluZ2lmeSh7CiAgICAgICAgdGl0bGU6IHQudGl0bGUsIGFydGlzdDogdC5hcnRpc3QsIGFsYnVtOiB0LmFsYnVtLCBhcHA6IHQuYXBwLAogICAgICAgIGlzUGxheWluZzogcGxheWluZywgcG9zaXRpb25TZWM6IE1hdGguZmxvb3IocG9zKSwgZHVyYXRpb25TZWM6IHQuZHVyLAogICAgICAgIHJvdXRlOiAiQ2FyIHNwZWFrZXJzIHZpYSBCbHVldG9vdGgiLCBhcnQ6IEFSVAogICAgICB9KTsKICAgIH0sCiAgICBnZXRMb2NhdGlvbjogZnVuY3Rpb24gKCkgewogICAgICByZXR1cm4gSlNPTi5zdHJpbmdpZnkoeyBzcGVlZEttaDogTWF0aC5yb3VuZChzcGVlZCksIGxhdDogMTEuNTQ0OSwgbG5nOiAxMDQuODkyMiwgcGxhY2U6ICJQaG5vbSBQZW5oIiB9KTsKICAgIH0sCiAgICBnZXROYXY6IGZ1bmN0aW9uICgpIHsKICAgICAgcmV0dXJuIEpTT04uc3RyaW5naWZ5KHsgYWN0aXZlOiBmYWxzZSwgdGl0bGU6ICIiLCB0ZXh0OiAiIiB9KTsKICAgIH0sCiAgICBtZWRpYVBsYXlQYXVzZTogZnVuY3Rpb24gKCkgeyBwbGF5aW5nID0gIXBsYXlpbmc7IHB1c2hNZWRpYSgpOyB9LAogICAgbWVkaWFOZXh0OiBmdW5jdGlvbiAoKSB7IHRyYWNrSWR4ID0gKHRyYWNrSWR4ICsgMSkgJSBUUkFDS1MubGVuZ3RoOyBwb3MgPSAwOyBwbGF5aW5nID0gdHJ1ZTsgcHVzaE1lZGlhKCk7IH0sCiAgICBtZWRpYVByZXY6IGZ1bmN0aW9uICgpIHsKICAgICAgaWYgKHBvcyA+IDMpIHsgcG9zID0gMDsgfQogICAgICBlbHNlIHsgdHJhY2tJZHggPSAodHJhY2tJZHggKyBUUkFDS1MubGVuZ3RoIC0gMSkgJSBUUkFDS1MubGVuZ3RoOyBwb3MgPSAwOyB9CiAgICAgIHBsYXlpbmcgPSB0cnVlOyBwdXNoTWVkaWEoKTsKICAgIH0sCiAgICBtZWRpYVNlZWs6IGZ1bmN0aW9uIChzZWMpIHsKICAgICAgdmFyIHQgPSBUUkFDS1NbdHJhY2tJZHhdOwogICAgICBwb3MgPSBNYXRoLm1heCgwLCBNYXRoLm1pbih0LmR1ciwgc2VjIHwgMCkpOyBwdXNoTWVkaWEoKTsKICAgIH0sCiAgICBnZXRRdWV1ZTogZnVuY3Rpb24gKCkgewogICAgICByZXR1cm4gSlNPTi5zdHJpbmdpZnkoewogICAgICAgIGluZGV4OiB0cmFja0lkeCwKICAgICAgICBxdWV1ZTogVFJBQ0tTLm1hcChmdW5jdGlvbiAodCkgewogICAgICAgICAgcmV0dXJuIHsgdGl0bGU6IHQudGl0bGUsIGFydGlzdDogdC5hcnRpc3QsIGR1cmF0aW9uU2VjOiB0LmR1ciB9OwogICAgICAgIH0pCiAgICAgIH0pOwogICAgfSwKICAgIG1lZGlhUGxheUluZGV4OiBmdW5jdGlvbiAoaSkgewogICAgICBpZiAoaSA+PSAwICYmIGkgPCBUUkFDS1MubGVuZ3RoKSB7IHRyYWNrSWR4ID0gaTsgcG9zID0gMDsgcGxheWluZyA9IHRydWU7IHB1c2hNZWRpYSgpOyB9CiAgICB9LAogICAgZ2V0Q2FsbHM6IGZ1bmN0aW9uICgpIHsgcmV0dXJuIEpTT04uc3RyaW5naWZ5KENBTExTKTsgfSwKICAgIGdldE1lc3NhZ2VzOiBmdW5jdGlvbiAoKSB7CiAgICAgIHJldHVybiBKU09OLnN0cmluZ2lmeShUSFJFQURTLm1hcChmdW5jdGlvbiAodCkgewogICAgICAgIHZhciBsYXN0ID0gdC5tZXNzYWdlc1t0Lm1lc3NhZ2VzLmxlbmd0aCAtIDFdOwogICAgICAgIHJldHVybiB7CiAgICAgICAgICBpZDogdC5pZCwgbmFtZTogdC5uYW1lLCB1bnJlYWQ6IHQudW5yZWFkLAogICAgICAgICAgdGltZTogbGFzdCA/IGxhc3QudGltZSA6ICIiLCBwcmV2aWV3OiBsYXN0ID8gbGFzdC50ZXh0IDogIiIsCiAgICAgICAgICBtZXNzYWdlczogdC5tZXNzYWdlcwogICAgICAgIH07CiAgICAgIH0pKTsKICAgIH0sCiAgICBzZW5kTWVzc2FnZTogZnVuY3Rpb24gKGlkLCB0ZXh0KSB7CiAgICAgIHZhciB0aCA9IG51bGw7CiAgICAgIFRIUkVBRFMuZm9yRWFjaChmdW5jdGlvbiAodCkgeyBpZiAodC5pZCA9PT0gaWQpIHRoID0gdDsgfSk7CiAgICAgIGlmICghdGgpIHJldHVybiBmYWxzZTsKICAgICAgdGgubWVzc2FnZXMucHVzaCh7IGZyb206ICJtZSIsIHRleHQ6IFN0cmluZyh0ZXh0KSwgdGltZTogIk5vdyIgfSk7CiAgICAgIHRoLnVucmVhZCA9IDA7CiAgICAgIHNldFRpbWVvdXQoZnVuY3Rpb24gKCkgewogICAgICAgIHRoLm1lc3NhZ2VzLnB1c2goeyBmcm9tOiAidGhlbSIsIHRleHQ6ICJPa2F5LCBzb3VuZHMgZ29vZC4iLCB0aW1lOiAiTm93IiB9KTsKICAgICAgICBwdXNoTWVzc2FnZXMoKTsKICAgICAgfSwgMTYwMCk7CiAgICAgIHJldHVybiB0cnVlOwogICAgfSwKICAgIG9wZW5BcHA6IGZ1bmN0aW9uIChwa2cpIHsgcmV0dXJuIGZhbHNlOyB9LAogICAgZGlhbDogZnVuY3Rpb24gKG51bWJlcikgeyByZXR1cm4gZmFsc2U7IH0sCiAgICBpc1ByZXZpZXc6IGZ1bmN0aW9uICgpIHsgcmV0dXJuIGZhbHNlOyB9LAogICAgZXhpdFByZXZpZXc6IGZ1bmN0aW9uICgpIHt9LAogICAgb3BlbkJyb3dzZXI6IGZ1bmN0aW9uICh1cmwpIHsgcmV0dXJuIGZhbHNlOyB9CiAgfTsKCiAgLyogMS1zZWNvbmQgdGlja2VyOiBwb3NpdGlvbiBhZHZhbmNlcyB3aGlsZSBwbGF5aW5nOyBHUFMgc3BlZWQgZHJpZnRzLiAqLwogIHNldEludGVydmFsKGZ1bmN0aW9uICgpIHsKICAgIGlmIChwbGF5aW5nKSB7CiAgICAgIHBvcyArPSAxOwogICAgICBpZiAocG9zID49IFRSQUNLU1t0cmFja0lkeF0uZHVyKSB7CiAgICAgICAgdHJhY2tJZHggPSAodHJhY2tJZHggKyAxKSAlIFRSQUNLUy5sZW5ndGg7IHBvcyA9IDA7CiAgICAgIH0KICAgICAgcHVzaE1lZGlhKCk7CiAgICB9CiAgICBzcGVlZFRpY2sgKz0gMTsKICAgIGlmIChzcGVlZFRpY2sgJSA0ID09PSAwKSBzcGVlZCA9IDQ0ICsgTWF0aC5yYW5kb20oKSAqIDQ7CiAgfSwgMTAwMCk7Cn0pKCk7Cg=="></script>
 <!-- Leaflet is vendored locally (assets/leaflet.js): no CDN script, no
      WebGL, no web workers — the three things that stopped the old
      MapLibre map from loading inside the hosted-page webview. -->
@@ -670,11 +936,18 @@ body.rail-labels .test-panel{ left:324px; }
      The dashboard is drawn once at 1920x960 (the car display — the
      desired screen). At run time the page VALIDATES the viewing
      screen against that design:
-       - a screen whose shape matches the design (2:1) keeps the
-         design as-is: the fit fills it exactly, nothing rescaled
-         away, nothing cut off;
-       - any other screen gets a DYNAMIC fit: the dashboard is
-         contain-fit to the actual viewing screen.
+       - a screen whose shape matches the design (2:1) or is wider
+         keeps the design as-is: the fit fills it exactly, nothing
+         rescaled away, nothing cut off;
+       - any narrower screen gets a FLUID fit: the stage itself is
+         resized to the screen's aspect (design height 960, width
+         following the aspect down to a 1280 floor, height growing
+         past that) so the dashboard and the map FILL the visible
+         screen. The earlier contain-fit letterboxed the dashboard
+         into a thin strip in the middle of a portrait phone — the
+         map squeezed into the central quarter of the screen, black
+         above and below — which is what read as the map breaking
+         the viewing.
      Why a correction loop, not just a measurement: on the phone this
      page kept arriving with the map layer taller than the visible
      screen — footer chrome below the fold, the Leaflet attribution
@@ -695,7 +968,11 @@ body.rail-labels .test-panel{ left:324px; }
      Corrections are measured, never assumed, so they hold whichever
      metric a given host gets wrong. */
   var DESIGN_W=1920, DESIGN_H=960;
-  var lastFit={ scale:1, mode:'design', valid:true, vw:0, vh:0, passes:0, corrected:false };
+  /* The stage's current design size: DESIGN_W x DESIGN_H at the
+     design aspect; on a narrower screen fit() resizes the stage to
+     the screen's aspect (fluid fit) and these track that size. */
+  var stageW=DESIGN_W, stageH=DESIGN_H;
+  var lastFit={ scale:1, mode:'design', valid:true, vw:0, vh:0, passes:0, corrected:false, stageW:DESIGN_W, stageH:DESIGN_H };
   function safeAreaInsets(){
     var el=$('safeProbe'); if(!el) return { top:0, right:0, bottom:0, left:0 };
     var cs=getComputedStyle(el);
@@ -728,11 +1005,36 @@ body.rail-labels .test-panel{ left:324px; }
   function fit(){
     var box=visibleBox();
     var wrap=$('stageWrap'), mf=$('mapFixed'), stage=$('stage');
-    var s=Math.min(box.w/DESIGN_W, box.h/DESIGN_H);
+    /* Stage size for THIS screen. At the design aspect (2:1) and
+       wider, the stage is the design 1920x960, contain-fit as
+       before. On any narrower screen, contain-fit letterboxes the
+       whole dashboard into a thin strip in the middle of the screen
+       with the map squeezed inside it — on a portrait phone the
+       strip is about a quarter of the screen height, black above
+       and below, which reads as the map breaking the viewing. So
+       below 2:1 the stage itself is resized to the screen's aspect
+       and fills the visible box exactly (fluid fit): the design
+       height stays 960 and the width follows the aspect, down to a
+       1280 floor; past that aspect the width stays 1280 and the
+       height grows instead. The chrome is corner/edge anchored, so
+       it spreads to the screen's real corners — search and rail at
+       the left, clock/weather and speed at the right, media at the
+       bottom — and the map fills everything between them. */
+    var aspect=box.w/Math.max(1, box.h);
+    var W=DESIGN_W, H=DESIGN_H, fluid=false;
+    if(aspect<2){
+      fluid=true;
+      W=Math.round(DESIGN_H*aspect);
+      if(W<1280){ W=1280; H=Math.round(W/aspect); }
+    }
+    stageW=W; stageH=H;
+    document.body.classList.toggle('fluid', fluid);
+    document.body.classList.toggle('stack-top', fluid && W<1450);
+    var s=Math.min(box.w/W, box.h/H);
     if(!(s>0) || !isFinite(s)) s=1;
     /* Target: the stage centred in the visible box (client space). */
     var cx=box.x+box.w/2, cy=box.y+box.h/2;
-    var left=box.ox+cx-DESIGN_W*s/2, top=box.oy+cy-DESIGN_H*s/2;
+    var left=box.ox+cx-W*s/2, top=box.oy+cy-H*s/2;
     var valid=false, passes=0, corrected=false;
     /* Apply → measure → correct, up to 4 passes. Pass 1 trusts the
        measured viewport; every later pass is driven by the RENDERED
@@ -745,13 +1047,27 @@ body.rail-labels .test-panel{ left:324px; }
        view point and floated the attribution mid-map. */
     for(var pass=0; pass<4; pass++){
       passes=pass+1;
-      var w=DESIGN_W*s, h=DESIGN_H*s;
+      var w=W*s, h=H*s;
       wrap.style.left=left+'px'; wrap.style.top=top+'px';
       wrap.style.width=w+'px'; wrap.style.height=h+'px';
+      stage.style.width=W+'px'; stage.style.height=H+'px';
       stage.style.transform='scale('+s+')';
       mf.style.left=left+'px'; mf.style.top=top+'px';
       mf.style.width=w+'px'; mf.style.height=h+'px';
       mf.style.right='auto'; mf.style.bottom='auto';
+      /* The rotating map element must stay a square whose side is
+         the stage box's diagonal at ANY stage aspect (see the #map
+         CSS note), so size it in pixels from this pass's box; only
+         touch the style when the size actually moved, so a refit
+         fired by browser chrome sliding does not churn Leaflet. */
+      var mapEl=$('map');
+      if(mapEl){
+        var side=Math.ceil(Math.sqrt(w*w+h*h))+4;
+        if(Math.abs(side-(mapEl._fitSide||0))>2){
+          mapEl._fitSide=side;
+          mapEl.style.width=side+'px'; mapEl.style.height=side+'px';
+        }
+      }
       var r, mr;
       try { r=wrap.getBoundingClientRect(); mr=mf.getBoundingClientRect(); }
       catch(e){ break; }
@@ -784,8 +1100,8 @@ body.rail-labels .test-panel{ left:324px; }
        so the attribution CSS scales the footer with the dashboard. */
     try { mf.style.setProperty('--attr-scale', String(Math.round(s*1000)/1000)); } catch(e){}
     lastFit={ scale:s, vw:box.rawW, vh:box.rawH, valid:valid, passes:passes,
-      corrected:corrected,
-      mode:(Math.abs(box.w/box.h-2)<0.02 ? 'design' : 'responsive') };
+      corrected:corrected, stageW:W, stageH:H,
+      mode:(W===DESIGN_W && H===DESIGN_H) ? 'design' : 'responsive' };
     renderFitInfo();
     if(map){ try { map.invalidateSize(); } catch(e){} }
     updateRailHint();
@@ -797,7 +1113,8 @@ body.rail-labels .test-panel{ left:324px; }
   function renderFitInfo(){
     var el=$('tpFitInfo'); if(!el) return;
     el.textContent='Screen '+Math.round(lastFit.vw)+' × '+Math.round(lastFit.vh)+
-      ' · dashboard scale '+lastFit.scale.toFixed(3)+
+      ' · dashboard '+Math.round(lastFit.stageW||DESIGN_W)+' × '+Math.round(lastFit.stageH||DESIGN_H)+
+      ' · scale '+lastFit.scale.toFixed(3)+
       (lastFit.valid ? ' · fits inside the screen ✓'
                      : ' · still adjusting — reopen this panel in a moment');
   }
@@ -857,12 +1174,14 @@ body.rail-labels .test-panel{ left:324px; }
     work:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7.5" width="18" height="12" rx="2"/><path d="M9 7.5V6a2 2 0 012-2h2a2 2 0 012 2v1.5M3 12.5h18"/></svg>',
     pin:'<svg width="25" height="25" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-5.6-7-11a7 7 0 1114 0c0 5.4-7 11-7 11z"/><circle cx="12" cy="10" r="2.6"/></svg>',
     grip:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="5" r="1.8"/><circle cx="15" cy="5" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="19" r="1.8"/><circle cx="15" cy="19" r="1.8"/></svg>',
+    back:'<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 6H9a2 2 0 00-1.7 1L3 12l4.3 5A2 2 0 009 18h12a1 1 0 001-1V7a1 1 0 00-1-1z"/><path d="M17 9.5l-5 5M12 9.5l5 5"/></svg>',
+    callIn:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 4L4 20"/><path d="M13 20H4v-9"/></svg>',
+    callOut:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L20 4"/><path d="M11 4h9v9"/></svg>',
     chevD:'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>'
   };
   $('searchMag').innerHTML=IC.search; $('searchGo').innerHTML=IC.arrow;
   $('mcCenter').innerHTML=IC.target;
   $('mcModeChev').innerHTML=IC.chevD;
-  $('mcRotL').innerHTML=IC.rotL; $('mcRotR').innerHTML=IC.rotR;
   $('mcNeedle').innerHTML=IC.needle;
   $('railHint').innerHTML=IC.chevD+'<span>Scroll</span>';
   $('turnIcon').innerHTML=IC.turn; $('wxIcon').innerHTML=IC.wx;
@@ -893,6 +1212,28 @@ body.rail-labels .test-panel{ left:324px; }
     mediaPrev: function(){ if (nativeBridge && nativeBridge.mediaPrev) nativeBridge.mediaPrev(); },
     mediaSeek: function(sec){ if (nativeBridge && nativeBridge.mediaSeek) nativeBridge.mediaSeek(sec); },
     openBrowser: function(url){ if (nativeBridge && nativeBridge.openBrowser) return !!nativeBridge.openBrowser(url); return false; },
+    /* Queue / calls are NOT in the build-56 bridge contract; the
+       hosted test's mock implements them so the Media and Phone
+       screens can be tried. On a bridge without them these degrade
+       honestly: the queue is just the current track, calls are
+       empty, dial reports false. */
+    getQueue: function(){
+      if (nativeBridge && nativeBridge.getQueue){ try { return JSON.parse(nativeBridge.getQueue()); } catch(e){} }
+      var m=PhoneBridge.getMedia();
+      return { queue:[{ title:m.title||'', artist:m.artist||'', durationSec:m.durationSec||0 }], index:0 };
+    },
+    playIndex: function(i){
+      if (nativeBridge && nativeBridge.mediaPlayIndex){ nativeBridge.mediaPlayIndex(i); return true; }
+      return false;
+    },
+    getCalls: function(){
+      if (nativeBridge && nativeBridge.getCalls){ try { return JSON.parse(nativeBridge.getCalls()); } catch(e){} }
+      return [];
+    },
+    dialNumber: function(n){
+      if (nativeBridge && nativeBridge.dial){ try { return !!nativeBridge.dial(n); } catch(e){} }
+      return false;
+    },
     _push: function(kind){
       if (kind === "media"){ renderMediaFromBridge(); }
       if (kind === "status"){ renderPhoneStatus(); }
@@ -905,9 +1246,7 @@ body.rail-labels .test-panel{ left:324px; }
     nav:{name:'GNav', icon:'pin'},
     media:{name:'Media', icon:'media'},
     radio:{name:'Radio & Podcasts', icon:'radio'},
-    apps:{name:'Apps & Web', icon:'apps'},
     phone:{name:'Phone', icon:'phone'},
-    messages:{name:'Messages', icon:'msg'},
     calendar:{name:'Calendar', icon:'cal'},
     weather:{name:'Weather', icon:'wx'},
     nearby:{name:'Nearby Places', icon:'near'},
@@ -916,9 +1255,12 @@ body.rail-labels .test-panel{ left:324px; }
     status:{name:'Phone Status', icon:'status'},
     settings:{name:'Settings', icon:'settings'}
   };
-  /* Default order (Naomi's pick): Apps & Web sits in the middle (7th of
-     14); Settings is pinned last and never takes part in reordering. */
-  var DEFAULT_ORDER=['home','nav','media','phone','messages','weather','apps','nearby','radio','alerts','voice','calendar','status'];
+  /* Default order (Naomi's pick): Home, GNav, Media, Phone, Weather,
+     Nearby Places, Radio & Podcasts, Notifications, Voice, Calendar,
+     Phone Status; Settings is pinned last and never takes part in
+     reordering. (Messages and Apps & Web were removed entirely —
+     not wanted in the rail, the editor, or the defaults.) */
+  var DEFAULT_ORDER=['home','nav','media','phone','weather','nearby','radio','alerts','voice','calendar','status'];
   var PINNED_LAST='settings';
   var menuOrder=DEFAULT_ORDER.slice();
   var currentScreen='home';
@@ -1004,14 +1346,28 @@ body.rail-labels .test-panel{ left:324px; }
   $('gnavForm').addEventListener('submit', function(ev){
     ev.preventDefault(); gnavSearch($('gnavInput').value);
   });
-  $('gnavClose').addEventListener('click', function(){ hideGNav(); markRail('home'); });
-  function onRailTap(id, name){
-    if(id==='home'){ hideGNav(); markRail('home'); return; }
-    if(id==='nav'){ showGNav(); return; }
+  $('gnavClose').addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
+  /* One sub-screen at a time; Home closes them all. The show*
+     functions are declared in their own sections below (hoisted). */
+  function closeAllScreens(){
     hideGNav();
+    $('mediaScreen').hidden=true;
+    $('phoneScreen').hidden=true;
+    $('weatherScreen').hidden=true;
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-close-screen]'), function(b){
+    b.addEventListener('click', function(){ closeAllScreens(); markRail('home'); });
+  });
+  function onRailTap(id, name){
+    if(id==='home'){ closeAllScreens(); markRail('home'); return; }
+    if(id==='nav'){ closeAllScreens(); showGNav(); return; }
+    if(id==='media'){ closeAllScreens(); showMedia(); markRail('media'); return; }
+    if(id==='phone'){ closeAllScreens(); showPhone(); markRail('phone'); return; }
+    if(id==='weather'){ closeAllScreens(); showWeather(); markRail('weather'); return; }
+    closeAllScreens();
     markRail(id);
     toast(name + ' — coming in a later build');
-    setTimeout(function(){ markRail('home'); }, 2600);
+    setTimeout(function(){ if(currentScreen===id) markRail('home'); }, 2600);
   }
 
   /* ---------- Rail mode + accent (Test controls; real Settings screen later) ---------- */
@@ -1205,29 +1561,137 @@ body.rail-labels .test-panel{ left:324px; }
     if(code>=95&&code<=99) return 'storm';
     return 'overcast'; /* snow codes (71-86) and unknown: never in Phnom Penh — fall back, never blank */
   }
+  /* Per-condition icons in the IC stroke style, keyed like the
+     photo backgrounds — the Home pill's icon, the Weather screen's
+     current condition and every forecast row use these. */
+  var WX_ICON={
+    sunny:'<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3L19 19M19 5l-1.7 1.7M6.7 17.3L5 19"/>',
+    clearnight:'<path d="M20 13.2A8.2 8.2 0 1110.8 4 6.6 6.6 0 0020 13.2z"/>',
+    partly:'<circle cx="8" cy="8" r="3.5"/><path d="M8 1.5v2M1.5 8h2M4 4l1.4 1.4M12 4l-1.4 1.4"/><path d="M9 18a4 4 0 01-.5-7.97A5.5 5.5 0 0120 12.5 3.5 3.5 0 0119 18H9z"/>',
+    partlynight:'<path d="M16.9 11.9A5.3 5.3 0 1110.6 5.6a4.2 4.2 0 006.3 6.3z"/><path d="M9.5 20.5a3.6 3.6 0 01-.4-7.15A4.9 4.9 0 0120 14.6a3.2 3.2 0 01-1 5.9H9.5z"/>',
+    overcast:'<path d="M7 18a4.5 4.5 0 01-.6-8.96A6 6 0 0118 8.6 4 4 0 0117.5 18H7z"/>',
+    fog:'<path d="M7 14a4.5 4.5 0 01-.6-8.96A6 6 0 0118 4.6 4 4 0 0117.5 14H7z"/><path d="M4.5 18h13M7 21h11"/>',
+    drizzle:'<path d="M7 15a4.5 4.5 0 01-.6-8.96A6 6 0 0118 5.6 4 4 0 0117.5 15H7z"/><path d="M8.5 18.8h.01M12.5 18.8h.01M16.5 18.8h.01M10.5 21.6h.01M14.5 21.6h.01"/>',
+    lightrain:'<path d="M7 15a4.5 4.5 0 01-.6-8.96A6 6 0 0118 5.6 4 4 0 0117.5 15H7z"/><path d="M9.5 18.5l-1.1 2.6M14 18.5l-1.1 2.6M18.5 18.5l-1.1 2.6"/>',
+    heavyrain:'<path d="M7 14a4.5 4.5 0 01-.6-8.96A6 6 0 0118 4.6 4 4 0 0117.5 14H7z"/><path d="M8.6 17.4l-1.2 2.8M13 17.4l-1.2 2.8M17.4 17.4l-1.2 2.8M10.8 20.8l-1 2.3M15.2 20.8l-1 2.3"/>',
+    storm:'<path d="M7 14a4.5 4.5 0 01-.6-8.96A6 6 0 0118 4.6 4 4 0 0117.5 14H7z"/><path d="M12.6 14.3L10.2 18.2h2.2L11.2 21.8l3.9-4.3h-2.3l1.1-3.2z"/>'
+  };
+  function wxIcon(key, size){
+    var p=WX_ICON[key]||WX_ICON.partly;
+    return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">'+p+'</svg>';
+  }
   var wxCurrent={ key:'partly', label:'Partly cloudy', temp:31 };
+  var wxData=null;       /* full Open-Meteo response, once the fetch lands */
+  var wxPreviewKey=null; /* forecast-day preview background key — memory only, so a refresh resets it */
+  var wxPreviewDay=-1;   /* which daily row is being previewed (-1: none) */
   function applyWx(key, label, temp){
     var img=WX_IMG[key]||WX_IMG.partly;
     $('wxThumb').src=img;
     $('wxThumb').alt='Phnom Penh weather photo: '+label;
+    $('wxIcon').innerHTML=wxIcon(key, 30);
     $('wxTemp').textContent=Math.round(temp)+'°';
     $('wxCond').textContent='Phnom Penh · '+label;
   }
   function loadWeather(){
     if (typeof fetch !== 'function'){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); return; }
-    fetch('https://api.open-meteo.com/v1/forecast?latitude=11.55&longitude=104.92&current=temperature_2m,weather_code,is_day&timezone=Asia%2FPhnom_Penh')
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=11.55&longitude=104.92&current=temperature_2m,weather_code,is_day,apparent_temperature,relative_humidity_2m,wind_speed_10m&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=7&timezone=Asia%2FPhnom_Penh')
       .then(function(r){ return r.json(); })
       .then(function(d){
         var c=d.current||{};
         var key=wxKeyFor(c.weather_code, c.is_day===1);
         wxCurrent={ key:key, label:WMO[c.weather_code]||WX_LABEL[key], temp:c.temperature_2m };
+        wxData=d;
         applyWx(key, wxCurrent.label, wxCurrent.temp);
+        if(!$('weatherScreen').hidden) renderWeather();
       })
       .catch(function(){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); });
   }
   loadWeather();
-  /* Refresh / pageshow always resets to the current condition (preview is Weather-screen only, later). */
-  window.addEventListener('pageshow', function(){ applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp); });
+  /* Refresh / pageshow always resets to the current condition:
+     any forecast-day background preview is forgotten. */
+  window.addEventListener('pageshow', function(){
+    wxPreviewKey=null; wxPreviewDay=-1;
+    applyWx(wxCurrent.key, wxCurrent.label, wxCurrent.temp);
+    if(!$('weatherScreen').hidden) renderWeather();
+  });
+
+  /* ---------- Weather screen ----------
+     Current condition over its Phnom Penh photo background, the
+     next 12 hours, and the 7-day forecast — all from the same
+     Open-Meteo fetch as the Home pill. Tapping a forecast day
+     previews THAT day's photo background (its row is tagged
+     "Previewing"); tapping Today, or the previewed day again,
+     returns to the current weather's background. */
+  $('wxScrIcon').innerHTML=IC.wx;
+  var WX_DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  var WX_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function wxDayName(iso, idx){
+    var p=String(iso||'').split('-');
+    if(p.length!==3) return idx===0? 'Today' : '';
+    var dt=new Date(Date.UTC(+p[0], +p[1]-1, +p[2]));
+    var s=WX_DAYS[dt.getUTCDay()]+' '+(+p[2])+' '+WX_MONTHS[+p[1]-1];
+    return idx===0? 'Today · '+s : s;
+  }
+  function showWeather(){
+    $('weatherScreen').hidden=false;
+    renderWeather();
+  }
+  function renderWeather(){
+    var bgKey=wxPreviewKey||wxCurrent.key;
+    $('wxBg').src=WX_IMG[bgKey]||WX_IMG.partly;
+    $('wxBg').alt='Phnom Penh weather photo: '+(WX_LABEL[bgKey]||'');
+    $('wxPreviewTag').hidden=!wxPreviewKey;
+    $('wxNowIcon').innerHTML=wxIcon(wxCurrent.key, 92);
+    $('wxNowTemp').textContent=Math.round(wxCurrent.temp)+'°';
+    $('wxNowCond').textContent=wxCurrent.label;
+    var hours=$('wxHours'), days=$('wxDays');
+    if(!wxData || !wxData.daily || !wxData.hourly){
+      $('wxNowMeta').textContent='';
+      hours.innerHTML='';
+      days.innerHTML='<div class="wx-empty">The forecast could not be loaded — check the connection, then reopen Weather. The photo still shows the current condition.</div>';
+      return;
+    }
+    var c=wxData.current||{};
+    var meta=[];
+    if(c.apparent_temperature!=null) meta.push('Feels like '+Math.round(c.apparent_temperature)+'°');
+    if(c.relative_humidity_2m!=null) meta.push('Humidity '+Math.round(c.relative_humidity_2m)+'%');
+    if(c.wind_speed_10m!=null) meta.push('Wind '+Math.round(c.wind_speed_10m)+' km/h');
+    $('wxNowMeta').textContent=meta.join(' · ');
+    /* Next 12 hours, starting at the current hour. */
+    var hh=wxData.hourly, times=hh.time||[], hhtml='';
+    var start=0, curHour=String(c.time||'').slice(0,13);
+    for(var i=0;i<times.length;i++){ if(String(times[i]).slice(0,13)===curHour){ start=i; break; } }
+    for(var j=start;j<Math.min(start+12, times.length);j++){
+      var hk=wxKeyFor(hh.weather_code[j], hh.is_day[j]===1);
+      hhtml+='<div class="wx-hour"><span class="wh-t">'+(j===start? 'Now' : String(times[j]).slice(11,16))+'</span>'
+        +'<span class="wh-ic">'+wxIcon(hk, 30)+'</span>'
+        +'<span class="wh-v">'+Math.round(hh.temperature_2m[j])+'°</span></div>';
+    }
+    hours.innerHTML=hhtml;
+    /* 7 days; every row is a button that previews its background. */
+    var dd=wxData.daily, dhtml='';
+    for(var k=0;k<(dd.time||[]).length;k++){
+      var dk=wxKeyFor(dd.weather_code[k], true);
+      dhtml+='<button type="button" class="wx-day'+(k===wxPreviewDay?' on':'')+'" data-wx-day="'+k+'">'
+        +'<span class="wx-day-when">'+wxDayName(dd.time[k], k)+'</span>'
+        +'<span class="wx-day-ic">'+wxIcon(dk, 34)+'</span>'
+        +'<span class="wx-day-cond">'+(WMO[dd.weather_code[k]]||WX_LABEL[dk])+'</span>'
+        +'<span class="wx-day-temps"><span>'+Math.round(dd.temperature_2m_min[k])+'°</span> – '+Math.round(dd.temperature_2m_max[k])+'°</span>'
+        +(k===wxPreviewDay? '<span class="wx-day-tag">Previewing</span>' : '')
+        +'</button>';
+    }
+    days.innerHTML=dhtml;
+    Array.prototype.forEach.call(days.querySelectorAll('[data-wx-day]'), function(b){
+      b.addEventListener('click', function(){
+        var idx=+b.getAttribute('data-wx-day');
+        if(idx===0 || idx===wxPreviewDay){ wxPreviewDay=-1; wxPreviewKey=null; }
+        else { wxPreviewDay=idx; wxPreviewKey=wxKeyFor(wxData.daily.weather_code[idx], true); }
+        renderWeather();
+      });
+    });
+  }
+  /* The Home weather pill opens the Weather screen. */
+  $('wxPill').addEventListener('click', function(){ closeAllScreens(); showWeather(); markRail('weather'); });
 
   /* ---------- Phone status strip + GPS speed (bridge polls) ---------- */
   function renderPhoneStatus(){
@@ -1293,6 +1757,7 @@ body.rail-labels .test-panel{ left:324px; }
     $('pillPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
     $('pillPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
     $('pillDur').textContent=fmt(m.durationSec||0);
+    renderMediaScreen(m);
     renderPos(m);
   }
   function renderPos(m){
@@ -1304,12 +1769,20 @@ body.rail-labels .test-panel{ left:324px; }
     bar.setAttribute('aria-valuemax', String(m.durationSec||0));
     bar.setAttribute('aria-valuenow', String(Math.round(m.positionSec||0)));
     $('pillSprog').classList.toggle('is-playing', !!m.isPlaying);
+    var mf=(m.durationSec>0)? clamp(m.positionSec/m.durationSec,0,1):0;
+    $('msSpPlayed').style.width=(mf*100)+'%';
+    $('msCur').textContent=fmt(m.positionSec||0);
+    var mbar=$('msSpBar');
+    mbar.setAttribute('aria-valuemax', String(m.durationSec||0));
+    mbar.setAttribute('aria-valuenow', String(Math.round(m.positionSec||0)));
+    $('msSprog').classList.toggle('is-playing', !!m.isPlaying);
   }
-  /* Wave path (repeating sine, 30px period) */
+  /* Wave path (repeating sine, 30px period) — every progress bar on
+     the page (Home rectangle + Media screen) gets the same wave. */
   (function(){
     var d='M0 15', x=0;
     while(x<1200){ d+=' Q '+(x+7.5)+' 6 '+(x+15)+' 15 Q '+(x+22.5)+' 24 '+(x+30)+' 15'; x+=30; }
-    document.querySelector('.sp-wavepath').setAttribute('d', d);
+    Array.prototype.forEach.call(document.querySelectorAll('.sp-wavepath'), function(p){ p.setAttribute('d', d); });
   })();
   $('pillPlay').addEventListener('click', function(e){ e.stopPropagation(); PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120); });
   $('pillPrev').addEventListener('click', function(e){ e.stopPropagation(); PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120); });
@@ -1322,9 +1795,141 @@ body.rail-labels .test-panel{ left:324px; }
     PhoneBridge.mediaSeek(Math.round(clamp((e.clientX-r.left)/r.width,0,1)*m.durationSec));
     setTimeout(renderMediaFromBridge, 120);
   });
-  $('mediaPill').addEventListener('click', function(){ /* Media screen is a later build; card tap does nothing yet. */ });
+  $('mediaPill').addEventListener('click', function(){ onRailTap('media', 'Media'); });
   renderMediaFromBridge();
   setInterval(renderMediaFromBridge, 1000);
+
+  /* ---------- Media screen: now playing + queue ----------
+     Same media session as the Home rectangle, in the rectangle
+     format: big art, One UI progress, Previous / Play-Pause / Next.
+     The queue comes from PhoneBridge.getQueue() — on a bridge
+     without it, the queue is the current track alone and rows can't
+     be started from here (playIndex reports false). */
+  $('mediaScrIcon').innerHTML=IC.media;
+  $('msPrev').innerHTML=IC.prev; $('msNext').innerHTML=IC.next;
+  function showMedia(){
+    $('mediaScreen').hidden=false;
+    renderMediaFromBridge();
+  }
+  function renderMediaScreen(m){
+    m=m||PhoneBridge.getMedia();
+    $('msTitle').textContent=m.title||'Nothing playing';
+    $('msSub').textContent=(m.artist||'')+(m.app? ' · '+m.app : '')||'Phone media session';
+    $('mediaScrApp').textContent=(m.app||'Music')+' · on phone';
+    var art=$('msArt'), idle=$('msArtIdle');
+    if(m.art){ art.src=m.art; art.hidden=false; idle.hidden=true; }
+    else { art.hidden=true; idle.hidden=false; }
+    $('msPlay').innerHTML=m.isPlaying? IC.pause : IC.play;
+    $('msPlay').setAttribute('aria-label', m.isPlaying? 'Pause' : 'Play');
+    $('msDur').textContent=fmt(m.durationSec||0);
+    renderQueue(m);
+  }
+  var queueSig='';
+  function renderQueue(m){
+    var q=PhoneBridge.getQueue();
+    var sig=q.index+'|'+q.queue.map(function(t){ return t.title; }).join('|');
+    if(sig===queueSig) return;
+    queueSig=sig;
+    $('queueApp').textContent=(m && m.app)? '· '+m.app+' on your phone' : '';
+    var html='';
+    q.queue.forEach(function(t, i){
+      html+='<button type="button" class="q-row'+(i===q.index?' on':'')+'" data-qidx="'+i+'">'
+        +'<span class="q-num">'+(i+1)+'</span>'
+        +'<span class="q-txt"><span class="q-title">'+esc(t.title||'Unknown track')+'</span>'
+        +'<span class="q-artist">'+esc(t.artist||'')+'</span></span>'
+        +(i===q.index? '<span class="q-now">PLAYING</span>' : '')
+        +'<span class="q-dur">'+fmt(t.durationSec||0)+'</span></button>';
+    });
+    if(!html) html='<div class="sub-empty">Nothing in the queue — the phone is not offering any tracks.</div>';
+    $('queueList').innerHTML=html;
+    Array.prototype.forEach.call($('queueList').querySelectorAll('[data-qidx]'), function(b){
+      b.addEventListener('click', function(){
+        var i=parseInt(b.getAttribute('data-qidx'), 10);
+        if(PhoneBridge.playIndex(i)){ queueSig=''; setTimeout(renderMediaFromBridge, 150); }
+        else toast('The phone can\'t start a queue item from here yet');
+      });
+    });
+  }
+  $('msPlay').addEventListener('click', function(){ PhoneBridge.mediaPlayPause(); setTimeout(renderMediaFromBridge, 120); });
+  $('msPrev').addEventListener('click', function(){ PhoneBridge.mediaPrev(); setTimeout(renderMediaFromBridge, 120); });
+  $('msNext').addEventListener('click', function(){ PhoneBridge.mediaNext(); setTimeout(renderMediaFromBridge, 120); });
+  $('msSpBar').addEventListener('click', function(e){
+    var m=PhoneBridge.getMedia();
+    if(!m.durationSec) return;
+    var r=this.getBoundingClientRect();
+    PhoneBridge.mediaSeek(Math.round(clamp((e.clientX-r.left)/r.width,0,1)*m.durationSec));
+    setTimeout(renderMediaFromBridge, 120);
+  });
+
+  /* ---------- Phone screen: recent calls + dial pad ----------
+     Recents come from PhoneBridge.getCalls(); tapping one fills the
+     pad. Call goes through the bridge's dial() — this hosted test's
+     mock phone refuses, and the screen says so instead of faking a
+     call. */
+  $('phoneScrIcon').innerHTML=IC.phone;
+  $('dialCallIcon').innerHTML=IC.phone;
+  $('dialBack').innerHTML=IC.back;
+  var dialNum='';
+  function showPhone(){
+    $('phoneScreen').hidden=false;
+    renderCalls();
+    renderDial();
+  }
+  function renderCalls(){
+    var calls=PhoneBridge.getCalls();
+    var box=$('callList');
+    if(!calls.length){
+      box.innerHTML='<div class="sub-empty">No call history is available from the phone in this test.</div>';
+      return;
+    }
+    var html='';
+    calls.forEach(function(c, i){
+      var ic=c.type==='out'? IC.callOut : IC.callIn;
+      var cls=c.type==='missed'? 'missed' : (c.type==='in'? 'in' : '');
+      html+='<button type="button" class="call-row" data-call="'+i+'">'
+        +'<span class="call-ic '+cls+'">'+ic+'</span>'
+        +'<span class="call-txt"><span class="call-name">'+esc(c.name||c.number||'Unknown')+'</span>'
+        +'<span class="call-sub">'+esc(c.number||'')+(c.type==='missed' ? ' · Missed' : (c.type==='out' ? ' · Outgoing' : ' · Incoming'))+'</span></span>'
+        +'<span class="call-when">'+esc(c.when||'')+'</span></button>';
+    });
+    box.innerHTML=html;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-call]'), function(b){
+      b.addEventListener('click', function(){
+        var c=calls[parseInt(b.getAttribute('data-call'), 10)];
+        if(!c) return;
+        dialNum=String(c.number||'').replace(/[^0-9+*#]/g,'');
+        renderDial();
+      });
+    });
+  }
+  function renderDial(){
+    $('dialNum').textContent=dialNum;
+    $('dialPh').hidden=!!dialNum;
+  }
+  function pressDialKey(k){
+    if(k==='back'){ dialNum=dialNum.slice(0, -1); }
+    else if(dialNum.length<18){ dialNum+=k; }
+    renderDial();
+  }
+  (function buildDialPad(){
+    var keys=[['1',''],['2','ABC'],['3','DEF'],['4','GHI'],['5','JKL'],['6','MNO'],
+              ['7','PQRS'],['8','TUV'],['9','WXYZ'],['*',''],['0','+'],['#','']];
+    var grid=$('dialGrid');
+    keys.forEach(function(k){
+      var b=document.createElement('button');
+      b.type='button'; b.className='dial-key';
+      b.setAttribute('aria-label', 'Dial '+k[0]);
+      b.innerHTML='<span class="dk-n">'+k[0]+'</span><span class="dk-l">'+k[1]+'</span>';
+      b.addEventListener('click', function(){ pressDialKey(k[0]); });
+      grid.appendChild(b);
+    });
+  })();
+  $('dialBack').addEventListener('click', function(){ pressDialKey('back'); });
+  $('dialCall').addEventListener('click', function(){
+    if(!dialNum){ toast('Enter a number first'); return; }
+    if(PhoneBridge.dialNumber(dialNum)) toast('Calling '+dialNum+'…');
+    else toast('Dialling is not available in this test — the mock phone can\'t place calls');
+  });
 
   /* ---------- Map: Leaflet + Esri dark-gray raster tiles; schematic SVG fallback ----------
      Leaflet renders tiles as plain <img> elements: no WebGL, no web
@@ -1466,6 +2071,21 @@ body.rail-labels .test-panel{ left:324px; }
       { maxZoom:18, maxNativeZoom:16 });
     satBase=counted(L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       { maxZoom:18, attribution:'© Esri, Maxar, Earthstar Geographics' }));
+    /* Esri's imagery genuinely ends before z18 in some areas: if
+       every satellite tile at a deep zoom fails, the base would
+       paint nothing over the map layer's dark background — a black
+       map. Fall back one zoom toward the nearest level that has
+       tiles instead (once per level, never below z16). A total
+       network failure still surfaces via the load-state chip. */
+    var satLoads=0, satErrors=0, satFallbackAt=-1;
+    satBase.on('tileload', function(){ satLoads++; });
+    satBase.on('tileerror', function(){
+      satErrors++;
+      if(map && satLoads===0 && satErrors>=8 && map.getZoom()>16 && satFallbackAt!==map.getZoom()){
+        satFallbackAt=map.getZoom();
+        map.setZoom(map.getZoom()-1, { animate:false });
+      }
+    });
     satRoads=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}',
       { maxZoom:18 });
     /* Registered places over imagery: boundaries + city/place labels
@@ -1478,7 +2098,14 @@ body.rail-labels .test-panel{ left:324px; }
          stays one tap away on the map controls. Attribution is the
          custom #mapAttr div, not Leaflet's control, so the credit
          stays put at the map's bottom edge when the map rotates. */
-      map=L.map('map', { zoomControl:false, attributionControl:false })
+      /* touchZoom is off: the two-finger gesture (twist to rotate,
+         pinch to zoom) is handled by the dashboard's own pointer
+         tracker below, which Leaflet's pinch handler would fight. */
+      /* min/maxZoom fence every zoom path (buttons, wheel, flyTo,
+         the pinch commit) to the range the tile layers serve, so
+         the map can never be zoomed onto a level with no tiles. */
+      map=L.map('map', { zoomControl:false, attributionControl:false, touchZoom:false,
+          minZoom:3, maxZoom:18 })
         .setView(HOME_LATLNG, 11);
       routeGroup=L.layerGroup().addTo(map);
       locGroup=L.layerGroup().addTo(map);
@@ -1580,21 +2207,32 @@ body.rail-labels .test-panel{ left:324px; }
   });
   document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeModeMenu(); });
 
-  /* ---------- Map rotation (Google-Maps style) ----------
+  /* ---------- Map rotation: two-finger twist (Google-Maps style) ----------
      Leaflet has no bearing support, so rotation is a CSS transform
      on the map element itself (see the #map CSS note: the element is
      an oversized centred square, so no bearing uncovers a corner).
      The compass needle turns with the bearing so it always points at
      map north; tapping the compass resets to north-up.
-     While bearing ≠ 0, Leaflet's own pointer handlers are disabled:
-     they compute positions from the element's axis-aligned bounding
-     box, which rotation invalidates (drag would slide diagonally,
-     pinch/scroll zoom would centre on the wrong point). Dragging is
-     replaced by the handler below, which rotates each screen-space
-     delta back into map space so the map still follows the finger
-     exactly; zoom stays available on the +/− buttons, which zoom
-     around the centre and are exact at any bearing. At bearing 0 the
-     stock handlers come back untouched. */
+     Rotation is a GESTURE, not a button: the pointer tracker below
+     owns every pointer on the map. One pointer pans (Leaflet's own
+     drag at north-up; the tracker itself while rotated, rotating
+     each screen-space delta back into map space so the map follows
+     the finger exactly). Two pointers twist + pinch together, like
+     Google Maps: the bearing follows the angle between the fingers
+     freely, and the zoom follows their distance, anchored on the
+     place under the gesture's midpoint — as a CSS preview on the
+     map layer during the gesture, committed to Leaflet as one
+     integer zoom on release (see the preview note at
+     startGesture). Leaflet's own pinch handler
+     is disabled in the map options — it would zoom without rotating
+     and fight this tracker — and its drag/zoom handlers are disabled
+     while rotated, because they compute positions from the element's
+     axis-aligned bounding box, which rotation invalidates.
+     Screen <-> container conversion: the map element's centre sits
+     on the map layer's centre at every bearing, so a client point
+     converts by rotating its offset from that centre by -bearing
+     into the element's own coordinate system, where Leaflet's
+     projection maths is exact. */
   function setBearing(deg){
     bearing=((deg%360)+360)%360;
     $('map').style.transform='translate(-50%,-50%) rotate('+bearing+'deg)';
@@ -1610,38 +2248,181 @@ body.rail-labels .test-panel{ left:324px; }
     var rot=bearing!==0;
     try {
       if(rot){
-        map.dragging.disable(); map.touchZoom.disable();
+        map.dragging.disable();
         map.doubleClickZoom.disable(); map.scrollWheelZoom.disable();
       } else {
-        map.dragging.enable(); map.touchZoom.enable();
+        map.dragging.enable();
         map.doubleClickZoom.enable(); map.scrollWheelZoom.enable();
       }
     } catch(e){}
   }
-  $('mcRotL').addEventListener('click', function(){ setBearing(bearing-15); });
-  $('mcRotR').addEventListener('click', function(){ setBearing(bearing+15); });
   $('mcCompass').addEventListener('click', function(){ setBearing(0); });
-  /* Finger-follow drag while rotated (window listeners, the same
-     pattern as the menu-order drag, so the drag always ends). */
-  var rotDrag=null;
+  function clientToContainerPoint(cx, cy){
+    var mf=$('mapFixed').getBoundingClientRect();
+    var dx=cx-(mf.left+mf.width/2), dy=cy-(mf.top+mf.height/2);
+    var rad=bearing*Math.PI/180, cos=Math.cos(rad), sin=Math.sin(rad);
+    var el=$('map');
+    return L.point(el.offsetWidth/2 + dx*cos + dy*sin,
+                   el.offsetHeight/2 - dx*sin + dy*cos);
+  }
+  function clientToLatLng(cx, cy){ return map.containerPointToLatLng(clientToContainerPoint(cx, cy)); }
+  /* Pointer tracker: real pointer events and the test hooks both
+     feed handlePtrDown/Move/Up, so the gesture maths is exercised
+     identically either way. */
+  var ptrs={};       /* pointerId -> {x, y} in client coords */
+  var gesture=null;  /* active two-pointer gesture baseline */
+  var dragPtr=null;  /* single-pointer pan while rotated */
+  function ptrIds(){ return Object.keys(ptrs); }
+  /* Pinch zoom is a PREVIEW, never a live Leaflet zoom. The first
+     version called map.setZoom(fractional) + map.panBy on every
+     pointermove: each call reset Leaflet's tile grid mid-gesture,
+     the current tile level was torn down faster than new tiles
+     could arrive, and on the phone the pinch landed on the map
+     layer's black background with no tiles at all — the reported
+     black screen. (The zoom buttons never did this: one integer
+     zoom per tap.) So a gesture now leaves Leaflet's zoom alone:
+     the map layer (.map-fixed) carries a CSS preview transform —
+     scaled about the place under the fingers, following their
+     midpoint — so the CURRENT tiles stay rendered, magnified, for
+     the whole pinch, and Leaflet is asked for exactly one integer
+     zoom, inside the range the tile layers serve, when the gesture
+     ends (commitGestureZoom). The same pattern as Leaflet's own
+     pinch: scale the view during the gesture, load tiles once, on
+     release. */
+  var preview={ k:1, ox:0, oy:0, tx:0, ty:0 };
+  function applyPreview(){
+    var mf=$('mapFixed');
+    if(preview.k===1 && !preview.tx && !preview.ty){ mf.style.transform=''; return; }
+    mf.style.transformOrigin=preview.ox+'px '+preview.oy+'px';
+    mf.style.transform='translate('+preview.tx+'px, '+preview.ty+'px) scale('+preview.k+')';
+  }
+  function resetPreview(){
+    preview.k=1; preview.tx=0; preview.ty=0;
+    $('mapFixed').style.transform='';
+  }
+  function startGesture(){
+    var ids=ptrIds();
+    if(ids.length<2 || !map) { gesture=null; return; }
+    var p1=ptrs[ids[0]], p2=ptrs[ids[1]];
+    var mfRect=$('mapFixed').getBoundingClientRect();
+    var mx=(p1.x+p2.x)/2, my=(p1.y+p2.y)/2;
+    gesture={ id1:ids[0], id2:ids[1],
+      a0:Math.atan2(p2.y-p1.y, p2.x-p1.x),
+      d0:Math.max(20, Math.hypot(p2.x-p1.x, p2.y-p1.y)),
+      b0:bearing, z0:map.getZoom(), k0:preview.k,
+      mx:mx, my:my,
+      mfL:mfRect.left, mfT:mfRect.top, cx:mfRect.width/2, cy:mfRect.height/2,
+      ax:mx-mfRect.left, ay:my-mfRect.top,
+      anchor:clientToLatLng(mx, my) };
+    dragPtr=null;
+    document.body.classList.add('map-gesturing');
+    try {
+      map.dragging.disable();
+      map.doubleClickZoom.disable(); map.scrollWheelZoom.disable();
+    } catch(e){}
+  }
+  function applyGesture(){
+    if(!gesture || !map) return;
+    var p1=ptrs[gesture.id1], p2=ptrs[gesture.id2];
+    if(!p1 || !p2) return;
+    var mx=(p1.x+p2.x)/2, my=(p1.y+p2.y)/2;
+    gesture.mx=mx; gesture.my=my;
+    var ang=Math.atan2(p2.y-p1.y, p2.x-p1.x);
+    var dist=Math.max(20, Math.hypot(p2.x-p1.x, p2.y-p1.y));
+    setBearing(gesture.b0 + (ang-gesture.a0)*180/Math.PI);
+    /* The anchored place turns with the map around the layer's
+       centre, so the preview is centred on wherever it sits at the
+       current bearing, scaled by the fingers' spread (clamped to
+       the zoom range the tile layers serve), and shifted by the
+       midpoint's drift from it. No Leaflet calls happen here. */
+    var dAng=(bearing-gesture.b0)*Math.PI/180, cos=Math.cos(dAng), sin=Math.sin(dAng);
+    var ax=gesture.cx + (gesture.ax-gesture.cx)*cos - (gesture.ay-gesture.cy)*sin;
+    var ay=gesture.cy + (gesture.ax-gesture.cx)*sin + (gesture.ay-gesture.cy)*cos;
+    var k=gesture.k0*(dist/gesture.d0);
+    var z=gesture.z0 + Math.log(k/gesture.k0)/Math.LN2;
+    if(z>18) k=gesture.k0*Math.pow(2, 18-gesture.z0);
+    else if(z<3) k=gesture.k0*Math.pow(2, 3-gesture.z0);
+    preview.k=k; preview.ox=ax; preview.oy=ay;
+    preview.tx=(mx-gesture.mfL)-ax; preview.ty=(my-gesture.mfT)-ay;
+    applyPreview();
+  }
+  /* One Leaflet zoom for the whole pinch: the nearest integer zoom
+     inside the range the tile layers actually serve (3..18), so the
+     map can never land on a zoom level with no tiles. The preview
+     transform is cleared in the same synchronous block, before the
+     browser paints, so the screen goes straight from the magnified
+     preview to the committed tiles — no black frame between. The
+     anchor correction then puts the place that was under the
+     fingers back under their midpoint, as before. */
+  function commitGestureZoom(){
+    if(!gesture || !map) return;
+    var zT=clamp(Math.round(gesture.z0 + Math.log(preview.k/gesture.k0)/Math.LN2), 3, 18);
+    var mx=gesture.mx, my=gesture.my, anchor=gesture.anchor;
+    resetPreview();
+    map.options.zoomSnap=1;
+    if(zT!==map.getZoom()) map.setZoom(zT, { animate:false });
+    var target=clientToContainerPoint(mx, my);
+    var cur=map.latLngToContainerPoint(anchor);
+    if(cur.x!==target.x || cur.y!==target.y)
+      map.panBy([cur.x-target.x, cur.y-target.y], { animate:false });
+  }
+  function endGesture(){
+    if(!gesture) return;
+    commitGestureZoom();
+    gesture=null;
+    document.body.classList.remove('map-gesturing');
+    /* A twist that ends near north snaps home, so the stock
+       handlers come back cleanly instead of a 3° skew lingering. */
+    if(bearing>0 && (bearing<8 || bearing>352)) setBearing(0);
+    else syncBearingHandlers();
+  }
+  function handlePtrDown(id, x, y){
+    if(!map) return;
+    ptrs[id]={ x:x, y:y };
+    var n=ptrIds().length;
+    if(n===2) startGesture();
+    else if(n===1 && bearing!==0) dragPtr={ id:id, x:x, y:y };
+  }
+  function handlePtrMove(id, x, y){
+    var p=ptrs[id]; if(!p) return;
+    p.x=x; p.y=y;
+    if(gesture){ applyGesture(); return; }
+    if(dragPtr && dragPtr.id===id && map){
+      var dx=x-dragPtr.x, dy=y-dragPtr.y;
+      dragPtr.x=x; dragPtr.y=y;
+      if(!dx && !dy) return;
+      var rad=bearing*Math.PI/180, cos=Math.cos(rad), sin=Math.sin(rad);
+      var lx=dx*cos + dy*sin, ly=-dx*sin + dy*cos;
+      map.panBy([-lx, -ly], { animate:false });
+    }
+  }
+  function handlePtrUp(id){
+    var wasGesture=!!gesture;
+    delete ptrs[id];
+    if(dragPtr && dragPtr.id===id) dragPtr=null;
+    if(wasGesture){
+      if(gesture && (gesture.id1===id || gesture.id2===id)){
+        if(ptrIds().length>=2){ endGesture(); startGesture(); } /* commit this pinch, then re-baseline on the remaining fingers */
+        else {
+          endGesture();
+          var ids=ptrIds();
+          if(ids.length===1 && bearing!==0){
+            var rp=ptrs[ids[0]];
+            dragPtr={ id:ids[0], x:rp.x, y:rp.y };
+          }
+        }
+      }
+    }
+  }
   $('map').addEventListener('pointerdown', function(e){
-    if(!map || bearing===0) return;
     if(e.button!==undefined && e.button>0) return;
-    rotDrag={ id:e.pointerId, x:e.clientX, y:e.clientY };
+    handlePtrDown(e.pointerId, e.clientX, e.clientY);
   });
   window.addEventListener('pointermove', function(e){
-    if(!rotDrag || !map) return;
-    if(rotDrag.id!==undefined && e.pointerId!==undefined && e.pointerId!==rotDrag.id) return;
-    var dx=e.clientX-rotDrag.x, dy=e.clientY-rotDrag.y;
-    rotDrag.x=e.clientX; rotDrag.y=e.clientY;
-    if(!dx && !dy) return;
-    var rad=bearing*Math.PI/180, cos=Math.cos(rad), sin=Math.sin(rad);
-    var lx=dx*cos + dy*sin, ly=-dx*sin + dy*cos;
-    map.panBy([-lx, -ly], { animate:false });
+    if(ptrs[e.pointerId]) handlePtrMove(e.pointerId, e.clientX, e.clientY);
   });
-  function endRotDrag(){ rotDrag=null; }
-  window.addEventListener('pointerup', endRotDrag);
-  window.addEventListener('pointercancel', endRotDrag);
+  window.addEventListener('pointerup', function(e){ handlePtrUp(e.pointerId); });
+  window.addEventListener('pointercancel', function(e){ handlePtrUp(e.pointerId); });
 
   /* ---------- Search pill → Nominatim → OSRM route ---------- */
   var routeActive=false, navDest=null, stops=[], routesData=[], activeRouteIdx=0;
@@ -1943,6 +2724,14 @@ body.rail-labels .test-panel{ left:324px; }
     gnavUrl:gnavUrl, openGNav:showGNav,
     gnavVisible:function(){ return !$('gnavScreen').hidden; },
     bearingDeg:function(){ return bearing; }, setBearing:setBearing,
+    railTap:function(id){ onRailTap(id, (SCREEN_DEFS[id]||{}).name||id); },
+    screenOpen:function(id){ var ids={ nav:'gnavScreen', media:'mediaScreen', phone:'phoneScreen', weather:'weatherScreen' }; var el=$(ids[id]||''); return el? !el.hidden : false; },
+    testPtr:function(phase, id, x, y){ if(phase==='down') handlePtrDown(id, x, y); else if(phase==='move') handlePtrMove(id, x, y); else if(phase==='up') handlePtrUp(id); },
+    queueLen:function(){ return PhoneBridge.getQueue().queue.length; },
+    callCount:function(){ return PhoneBridge.getCalls().length; },
+    wxPreviewKey:function(){ return wxPreviewKey; },
+    dialText:function(){ return dialNum; },
+    pressKey:function(k){ pressDialKey(k); },
     routeInfo:function(){ return { routes:routesData.length, active:activeRouteIdx,
       stops:stops.map(function(s){ return s.name; }), dest:navDest? navDest.name : null }; },
     selectRoute:selectRoute, navRouteTo:navRouteTo,
@@ -1950,7 +2739,7 @@ body.rail-labels .test-panel{ left:324px; }
     showPlaces:showPlaces, toggleSaved:toggleSaved, addRecent:addRecent,
     speedLimit:function(){ return limitState.value; },
     railHintVisible:function(){ return !$('railHint').classList.contains('off'); },
-    fitInfo:function(){ return { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, vw:lastFit.vw, vh:lastFit.vh, passes:lastFit.passes, corrected:lastFit.corrected }; },
+    fitInfo:function(){ return { scale:lastFit.scale, mode:lastFit.mode, valid:lastFit.valid, vw:lastFit.vw, vh:lastFit.vh, passes:lastFit.passes, corrected:lastFit.corrected, stageW:lastFit.stageW, stageH:lastFit.stageH }; },
     refit:fit,
     mapStatus:function(){ return mapStatus; }, retryMap:initMap,
     mapCenter:function(){ if(!(mapReady && map)) return null; var c=map.getCenter(); return [c.lng, c.lat]; },
