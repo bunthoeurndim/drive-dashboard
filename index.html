@@ -41,6 +41,12 @@
   popup or top-navigation permission so its "Open app" button
   cannot escape, and any maps / intent / geo link clicked in this
   page is intercepted and its place opened inside GNav instead.
+  The GNav frame is laid out at the stage's design size and scaled
+  by fit() together with the rest of the dashboard — sized in
+  screen pixels it rendered Google's map at native size, several
+  times too big beside the scaled dashboard on the phone — and
+  the page itself is viewport-locked (no pinch-zoom, no overscroll
+  drag), so the fixed 1920x960 dashboard cannot be moved around.
   Home keeps this page's own map; GNav never replaces it. Media and Phone are real
   screens in the same pattern — now playing + queue from the phone's
   media session, recent calls + a dial pad —
@@ -112,7 +118,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
 <title>Night Map Home</title>
@@ -136,7 +142,7 @@
 :root[data-accent="violet"]{ --grn:#a78bfa; --grn-bright:#c0aaff; --grn-deep:#4c2f8a; --grn-deep-2:#382267; --mint:#e2d9ff; --on-accent:#1c1038; }
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 [hidden]{ display:none !important; }
-html,body{ margin:0; padding:0; height:100%; overflow:hidden; }
+html,body{ margin:0; padding:0; height:100%; overflow:hidden; overscroll-behavior:none; }
 body{ font-family:var(--font); background:var(--bg); color:var(--txt); -webkit-font-smoothing:antialiased; font-variant-numeric:tabular-nums;
   height:100dvh; }
 button{ font-family:inherit; cursor:pointer; border:none; background:none; color:inherit; }
@@ -495,7 +501,9 @@ body.rail-labels .eta-chip{ left:1292px; }
    the layer is positioned by fit() to the stage box exactly like
    the Home map layer, and fit() insets the frame INSIDE the layer
    to the viewable area (right of the rail, below this top chrome
-   band), because Google anchors its own search box and
+   band) and scales it with the stage — the frame is laid out at
+   its design size, so Google's map renders at the dashboard's own
+   scale on every screen instead of native size — because Google anchors its own search box and
    directions panel at the frame's top-left: at the stage corner
    that panel hid behind the rail and the pill. This section is
    only the chrome: it is transparent and
@@ -507,7 +515,7 @@ body.rail-labels .eta-chip{ left:1292px; }
    GNav script note). The rail (z-40) stays on top; floating
    elements offset past it like the other Home chrome. */
 .gnav-map-fixed{ position:fixed; left:0; top:0; z-index:1; overflow:hidden; background:#17181a; }
-.gnav-frame{ position:absolute; left:0; top:0; width:100%; height:100%; border:0; display:block; background:#17181a; }
+.gnav-frame{ position:absolute; left:0; top:0; width:100%; height:100%; border:0; display:block; background:#17181a; transform-origin:0 0; }
 .gnav-screen{ position:absolute; inset:0; z-index:35; overflow:hidden; background:transparent; }
 #gnavScreen{ pointer-events:none; }
 #gnavScreen .gnav-search, #gnavScreen .gnav-side, #gnavScreen .gnav-loc,
@@ -1686,16 +1694,30 @@ body.rail-labels .test-panel{ left:324px; }
            the rail (160 design px, 324 with rail labels — the
            same clearance the GNav chrome uses) and below the top
            chrome band (130 design px: the pill's 30 top + 84
-           height + a gap), scaled by this pass's s. The layer's
-           dark background fills the strips outside the frame.
-           Inset in screen px here because the layer is unscaled. */
+           height + a gap). The layer's dark background fills the
+           strips outside the frame.
+           The frame is laid out at its DESIGN size — the inset
+           area of the 1920x960 stage — and scaled by this pass's
+           s, exactly like the stage itself. Google lays out its
+           map, labels, pin and controls for the frame's layout
+           size, so when the frame was sized in screen px the map
+           rendered at native size on every screen: on the car
+           screen (s=1) that happened to match, but on a portrait
+           phone (s around 0.21) Google drew a full phone-sized
+           map inside a dashboard shrunk to a fifth — giant
+           labels, a giant pin, hardly any map (Naomi,
+           2026-11-29: "it's too big"). At design size + scale(s)
+           the rendered footprint is the same inset box as
+           before, but Google's content is drawn at the
+           dashboard's own scale on every screen. */
         var gfr=$('gnavFrame');
         if(gfr){
-          var gx=(document.body.classList.contains('rail-labels')? 324:160)*s;
-          var gy=130*s;
-          gfr.style.left=gx+'px'; gfr.style.top=gy+'px';
-          gfr.style.width=Math.max(50, w-gx)+'px';
-          gfr.style.height=Math.max(50, h-gy)+'px';
+          var insetX=document.body.classList.contains('rail-labels')? 324:160;
+          var insetY=130;
+          gfr.style.left=(insetX*s)+'px'; gfr.style.top=(insetY*s)+'px';
+          gfr.style.width=Math.max(50, DESIGN_W-insetX)+'px';
+          gfr.style.height=Math.max(50, DESIGN_H-insetY)+'px';
+          gfr.style.transform='scale('+s+')';
         }
       }
       /* The rotating map element must stay a square whose side is

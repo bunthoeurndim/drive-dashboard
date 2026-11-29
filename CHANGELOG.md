@@ -361,3 +361,21 @@
 - Trade-off: the embed cannot restore the full page's in-frame place
   cards or long-press pin drops — those exist only on the page Google
   refuses to frame.
+
+## 2026-11-29 — v0.6.4 (GNav oversized and movable)
+
+- Fixed GNav being oversized and movable. The Google Maps frame was
+  sized in screen pixels, so Google rendered its map at native size —
+  on the portrait phone (dashboard scaled to ~0.21) that meant giant
+  labels, a giant pin and very little map beside the shrunken dashboard.
+  The frame is now laid out at the dashboard's 1920x960 design size and
+  scaled by fit() together with the stage, so Google's map renders at
+  the dashboard's own scale on every screen while keeping the exact
+  same on-screen footprint (right of the rail, below the "Find a place"
+  band) and the blocked app deeplink.
+- The page is also viewport-locked now (no pinch-zoom, no overscroll
+  drag), so the fixed dashboard can't be moved or left zoomed in the
+  phone browser. Home and all other screens are untouched.
+- Honest limit: live Google rendering inside the frame can't be
+  exercised in the sandbox (google.com blocked there) — Naomi's phone
+  is the check.
