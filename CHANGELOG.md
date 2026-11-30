@@ -634,3 +634,61 @@
   car app.
 - Test: source-verified (node --check, badge/render/dismiss
   wiring checked); live phone notifications are the final check.
+
+## 2026-11-30 — v0.8.0 (Media screen redesign + crisp album art + repeat/shuffle)
+
+- Media screen redesigned from Naomi's reference template
+  (dark purple music app), adapted to Night Map: dark theme,
+  accent system, 1920x960 stage, rail, solid full-stage
+  background. The reference's white card is a dark card here.
+- Layout: left column holds "Next composition" cards (the next
+  two queue tracks, each with a play button) over the big
+  now-playing card (large album art, title/artist, transport,
+  waveform progress bar with elapsed/total times, volume);
+  right column is the ranked "Up next" card with a See all /
+  Show less toggle (first 5 rows, then all).
+- Bridge-data audit (Naomi's rule): every reference element was
+  checked against what DashboardBridge actually provides. The
+  reference's play counts ("8 078 651") and heart buttons are
+  NOT carried over — the bridge has no play-count or like data,
+  and none is invented. The ranked list shows only queue
+  position, title, artist, duration and the PLAYING marker.
+  Queue tracks carry no per-track art from the bridge, so
+  card/row thumbs are the track's initial on an accent tile,
+  never a borrowed cover. No other reference element was
+  dropped; repeat/shuffle are in (see below).
+- Progress bar restyled as the reference's waveform bars
+  (dim bars, accent played bars, dot thumb, tap to seek);
+  the Home pill keeps its One UI sine wave. Transport, queue
+  tap (playIndex), volume and the one-source audio-focus rules
+  are unchanged, as is the "Radio — … is playing" banner.
+- Album art no longer blurs: a small phone-supplied cover is
+  shown at its natural size (contain, no smoothing upscale)
+  instead of stretched. When the phone art is small or missing,
+  a larger cover for the exact track is looked up from the
+  free, no-key iTunes Search API (100px art upgraded to 600px),
+  cached per track (including "nothing found"); only a cover
+  whose track AND artist both match is ever used, and the
+  phone's own art always wins when it is big enough. A failed
+  lookup leaves the phone art exactly as it is.
+- Repeat / shuffle buttons added to the transport (off /
+  repeat-all / repeat-one with a "1" badge; shuffle on/off),
+  wired to new PhoneBridge methods getRepeatMode /
+  setRepeatMode / getShuffleMode / setShuffleMode. Those
+  methods do NOT exist in the car bridge yet — until the native
+  side ships them the buttons grey out honestly (disabled,
+  "not offered by this music app") instead of faking a state.
+  The preview mock implements them so the buttons can be
+  tried. Pending native work: DashboardBridge must read/write
+  the session's PlaybackState repeatMode/shuffleMode, and
+  getMedia() should return the largest bitmap the media
+  session offers instead of the small one.
+- Test: node --check clean, all element IDs resolve, jsdom
+  harness build-media-smoke.js 58/58 (layout, next cards,
+  ranked list with no play counts/hearts, transport, progress,
+  seek, repeat/shuffle cycle + grey-out, See all, iTunes
+  lookup match/no-match, small-art native sizing). Build-63
+  harness re-run 53/54 — the one failure is the known
+  pre-existing gnavHide count check superseded by build 65.
+  Live look on Naomi's phone and real album art are the final
+  check. Not pushed — awaiting her approval of the look.

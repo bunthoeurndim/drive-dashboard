@@ -16,6 +16,30 @@
      openApp(pkg) / dial(number) / isPreview() / exitPreview()
      openBrowser(url) -> returns false here (no native browser mode in the test)
 
+   Test-only extensions (NOT in the real bridge contract — the page's
+   PhoneBridge wrappers degrade honestly when a bridge lacks them):
+     getQueue()   -> {index, queue:[{title, artist, durationSec}]}
+     mediaPlayIndex(i)
+     getCalls()   -> [{name, number, when, type:"in"|"out"|"missed"}]
+     getMessages()-> [{id, name, time, unread, preview, messages:[{from, text, time}]}]
+     sendMessage(threadId, text) -> true, appends to the fake thread
+     dial(number) stays false: the mock phone cannot place real calls.
+     getStations()-> [{title, sub, live:bool, durationSec, url}]  (Radio & Podcasts;
+                      url is the real stream/episode address — the page plays it
+                      itself with its own audio element, which is where the sound
+                      in this browser test comes from)
+     playStation(i) -> true: the station becomes the media session
+     getVolume()  -> {level:0..100}  (fake phone media volume)
+     setVolume(level) -> true
+     getNotifications() -> [{id, app, pkg, sender, text, when}]  (newest first;
+                      new ones arrive on a timer while the test runs and are
+                      pushed to the page, like the phone pushing them)
+     dismissNotification(id) -> true, removes just that one
+     clearNotifications() -> true, empties the list
+     openApp(pkg)   -> true here: the fake phone "opens" the app (nothing
+                      visible happens in the browser; the page says so)
+     getEvents()  -> [{date:"YYYY-MM-DD", title, sub, tag}]  (phone calendar)
+
    Fake data: Naomi's phone, Phnom Penh, one mock track ("Midnight City" / M83,
    243 s, starts paused at 1:24 so the play button does something visible).
    GPS speed drifts 44-48 km/h. Nothing here leaves the browser.
@@ -33,6 +57,106 @@
   var trackIdx = 0, pos = TRACKS[0].start, playing = false;
   var speed = 46, speedTick = 0;
 
+  /* Fake call log + message threads for the Phone / Messages screens. */
+  var CALLS = [
+    { name: "Sophea Chan", number: "+855 12 555 014", when: "Today 09:41", type: "in" },
+    { name: "Dara Meas", number: "+855 16 555 207", when: "Today 08:15", type: "missed" },
+    { name: "Kosal Pich", number: "+855 97 555 933", when: "Yesterday 18:02", type: "out" },
+    { name: "Malis Ros", number: "+855 11 555 388", when: "Yesterday 12:30", type: "in" },
+    { name: "Unknown", number: "+855 69 555 741", when: "Mon 20:44", type: "missed" }
+  ];
+  var THREADS = [
+    { id: "t1", name: "Sophea Chan", unread: 1, messages: [
+      { from: "them", text: "Are we still meeting at the riverside at 6?", time: "09:38" },
+      { from: "them", text: "Traffic on Norodom looks bad today", time: "09:41" }
+    ] },
+    { id: "t2", name: "Dara Meas", unread: 0, messages: [
+      { from: "me", text: "I will send the files tonight", time: "08:02" },
+      { from: "them", text: "No rush, tomorrow is fine", time: "08:15" }
+    ] },
+    { id: "t3", name: "Kosal Pich", unread: 2, messages: [
+      { from: "them", text: "The car passed its inspection", time: "Yesterday" },
+      { from: "them", text: "Photos from Sunday are in the shared album", time: "Yesterday" }
+    ] }
+  ];
+  /* Fake radio stations / podcast episodes, notifications and
+     calendar events for the Radio, Notifications and Calendar
+     screens (same test-only extension pattern as calls/queue). */
+  /* Every entry carries a REAL stream/episode url (checked live
+     2026-11-29) — the page plays it with its own <audio> element.
+     Bayon Radio FM 95.0 and RFI used to head this list, but neither
+     has a working public stream (Bayon's is listed as unavailable
+     by the directories and only dead 2012 http links remain; RFI's
+     old endpoint no longer answers), so they were swapped for
+     streams that actually play rather than left at the top of the
+     list silently doing nothing. Podcast episodes are real episodes
+     from NPR's Up First feed (durations from the feed), linked by
+     their direct Simplecast episode urls — NOT the Spotify-prefix
+     (prfx.byspotify.com) forms, which are signed and expire, and
+     were why the episodes silently stopped playing again. BBC
+     World Service answers a browser's media requests (GET, Range
+     bytes=0-) with the live mp3 stream; it only refuses HEAD and
+     bounded-range probes. All urls re-verified live 2026-11-29. */
+  var STATIONS = [
+    { title: "Groove Salad", sub: "SomaFM · ambient beats for night driving", live: true, durationSec: 0, url: "https://ice1.somafm.com/groovesalad-128-mp3" },
+    { title: "Night Drive — Lo-fi Beats", sub: "SomaFM Fluid · streaming station, calm for night driving", live: true, durationSec: 0, url: "https://ice1.somafm.com/fluid-128-mp3" },
+    { title: "BBC World Service", sub: "World news stream", live: true, durationSec: 0, url: "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service" },
+    { title: "Tech in Khmer", sub: "Podcast · tech headlines episode (Up First, NPR)", live: false, durationSec: 862, url: "https://npr.simplecastaudio.com/d52bee4a-b10a-40f8-9417-45064e6b8632/episodes/05ff6b5d-36fd-41f4-aefe-0e92b0dd24d5/audio/128/default.mp3" },
+    { title: "The Daily Commute", sub: "Podcast · today's episode (Up First, NPR)", live: false, durationSec: 743, url: "https://npr.simplecastaudio.com/d52bee4a-b10a-40f8-9417-45064e6b8632/episodes/a275f0a7-48cf-4f04-96fe-c3202580075b/audio/128/default.mp3" }
+  ];
+  var phoneVolume = 70; /* fake phone media volume, 0..100 */
+  var repeatMode = 0; /* 0 off, 1 all, 2 one — fake phone repeat state */
+  var shuffleMode = false; /* fake phone shuffle state */
+  var radioNow = null; /* station object while radio is the media session */
+  var NOTIFS = [
+    { id: "n1", app: "Telegram", pkg: "org.telegram.messenger", sender: "Family group", text: "We are outside, take your time", when: "2 min" },
+    { id: "n2", app: "Telegram", pkg: "org.telegram.messenger", sender: "Dara Meas", text: "Sent the location — see you there", when: "9 min" },
+    { id: "n3", app: "Messenger", pkg: "com.facebook.orca", sender: "Mum", text: "Did you eat yet?", when: "26 min" },
+    { id: "n4", app: "ABA Bank", pkg: "com.aba.mobile", sender: "ABA Bank", text: "Payment received — $50.00 from Dara Meas", when: "1 h" },
+    { id: "n5", app: "ABA Bank", pkg: "com.aba.mobile", sender: "ABA Bank", text: "Your KHQR payment at Brown Coffee was $4.25", when: "2 h" },
+    { id: "n6", app: "Gmail", pkg: "com.google.android.gm", sender: "FTB SharePoint", text: "FTB_Initiatives_Corporate_Retail_v2.3 was shared with you", when: "2 h" },
+    { id: "n7", app: "Calendar", pkg: "com.google.android.calendar", sender: "Calendar", text: "Tomorrow 09:00 — FTB tracker review", when: "3 h" }
+  ];
+  /* Scripted arrivals: while the hosted test runs, a new fake
+     notification lands every ~45 s (first after ~20 s) and is
+     pushed to the page, so the live top-of-list arrival and the
+     rail badge can be tried without a phone. The pool cycles;
+     ids stay unique. */
+  var NOTIF_ARRIVALS = [
+    { app: "Telegram", pkg: "org.telegram.messenger", sender: "Sophea Chan", text: "We are leaving in 10 minutes", when: "now" },
+    { app: "Messenger", pkg: "com.facebook.orca", sender: "Kosal Pich", text: "The photos from Sunday are up", when: "now" },
+    { app: "Gmail", pkg: "com.google.android.gm", sender: "Cellcard", text: "Your monthly bill is ready", when: "now" },
+    { app: "Telegram", pkg: "org.telegram.messenger", sender: "Family group", text: "Dinner is at 7, don't be late", when: "now" },
+    { app: "ABA Bank", pkg: "com.aba.mobile", sender: "ABA Bank", text: "Salary received — November", when: "now" }
+  ];
+  var notifArrivalIdx = 0, notifArrivalSeq = 100;
+  function arriveNotification() {
+    var a = NOTIF_ARRIVALS[notifArrivalIdx % NOTIF_ARRIVALS.length];
+    notifArrivalIdx += 1; notifArrivalSeq += 1;
+    NOTIFS.unshift({ id: "n" + notifArrivalSeq, app: a.app, pkg: a.pkg, sender: a.sender, text: a.text, when: a.when });
+    if (NOTIFS.length > 14) NOTIFS.length = 14;
+    pushNotifications();
+    setTimeout(arriveNotification, 45000);
+  }
+  setTimeout(arriveNotification, 20000);
+  var EVENTS = [
+    { date: "2026-11-18", title: "Anniversary dinner photos", sub: "Shared album reminder · from your phone photos", tag: "18 Nov" },
+    { date: "2026-11-29", title: "Family lunch", sub: "Riverside · 12:30", tag: "Today" },
+    { date: "2026-11-30", title: "FTB tracker review", sub: "Work · recurring, Monday 09:00", tag: "Mon" },
+    { date: "2026-12-02", title: "Car service", sub: "GAC service centre · 10:00", tag: "2 Dec" }
+  ];
+  function pushNotifications() {
+    setTimeout(function () {
+      if (window.PhoneBridge && window.PhoneBridge._push) window.PhoneBridge._push("notifications");
+    }, 60);
+  }
+
+  function pushMessages() {
+    setTimeout(function () {
+      if (window.PhoneBridge && window.PhoneBridge._push) window.PhoneBridge._push("messages");
+    }, 60);
+  }
+
   function pushMedia() {
     /* Simulate the native _push('media') the car sends when playback changes. */
     setTimeout(function () {
@@ -49,6 +173,13 @@
       });
     },
     getMedia: function () {
+      if (radioNow) {
+        return JSON.stringify({
+          title: radioNow.title, artist: radioNow.sub, album: "", app: "Radio & Podcasts",
+          isPlaying: playing, positionSec: 0, durationSec: radioNow.durationSec || 0,
+          route: "Car speakers via Bluetooth", art: ""
+        });
+      }
       var t = TRACKS[trackIdx];
       return JSON.stringify({
         title: t.title, artist: t.artist, album: t.album, app: t.app,
@@ -63,8 +194,9 @@
       return JSON.stringify({ active: false, title: "", text: "" });
     },
     mediaPlayPause: function () { playing = !playing; pushMedia(); },
-    mediaNext: function () { trackIdx = (trackIdx + 1) % TRACKS.length; pos = 0; playing = true; pushMedia(); },
+    mediaNext: function () { radioNow = null; trackIdx = (trackIdx + 1) % TRACKS.length; pos = 0; playing = true; pushMedia(); },
     mediaPrev: function () {
+      if (radioNow) { radioNow = null; pos = 0; playing = true; pushMedia(); return; }
       if (pos > 3) { pos = 0; }
       else { trackIdx = (trackIdx + TRACKS.length - 1) % TRACKS.length; pos = 0; }
       playing = true; pushMedia();
@@ -73,7 +205,71 @@
       var t = TRACKS[trackIdx];
       pos = Math.max(0, Math.min(t.dur, sec | 0)); pushMedia();
     },
-    openApp: function (pkg) { return false; },
+    getQueue: function () {
+      return JSON.stringify({
+        index: trackIdx,
+        queue: TRACKS.map(function (t) {
+          return { title: t.title, artist: t.artist, durationSec: t.dur };
+        })
+      });
+    },
+    mediaPlayIndex: function (i) {
+      if (i >= 0 && i < TRACKS.length) { trackIdx = i; pos = 0; playing = true; pushMedia(); }
+    },
+    getCalls: function () { return JSON.stringify(CALLS); },
+    getMessages: function () {
+      return JSON.stringify(THREADS.map(function (t) {
+        var last = t.messages[t.messages.length - 1];
+        return {
+          id: t.id, name: t.name, unread: t.unread,
+          time: last ? last.time : "", preview: last ? last.text : "",
+          messages: t.messages
+        };
+      }));
+    },
+    sendMessage: function (id, text) {
+      var th = null;
+      THREADS.forEach(function (t) { if (t.id === id) th = t; });
+      if (!th) return false;
+      th.messages.push({ from: "me", text: String(text), time: "Now" });
+      th.unread = 0;
+      setTimeout(function () {
+        th.messages.push({ from: "them", text: "Okay, sounds good.", time: "Now" });
+        pushMessages();
+      }, 1600);
+      return true;
+    },
+    getStations: function () { return JSON.stringify(STATIONS); },
+    playStation: function (i) {
+      if (i < 0 || i >= STATIONS.length) return false;
+      radioNow = STATIONS[i]; playing = true; pushMedia();
+      return true;
+    },
+    getVolume: function () { return JSON.stringify({ level: phoneVolume }); },
+    getRepeatMode: function () { return JSON.stringify({ mode: repeatMode, supported: true }); },
+    setRepeatMode: function (mode) {
+      var v = Math.round(Number(mode));
+      if (!isFinite(v) || v < 0 || v > 2) return false;
+      repeatMode = v; return true;
+    },
+    getShuffleMode: function () { return JSON.stringify({ enabled: shuffleMode, supported: true }); },
+    setShuffleMode: function (on) { shuffleMode = !!on; return true; },
+    setVolume: function (level) {
+      var v = Math.round(Number(level));
+      if (!isFinite(v)) return false;
+      phoneVolume = Math.max(0, Math.min(100, v));
+      return true;
+    },
+    getNotifications: function () { return JSON.stringify(NOTIFS); },
+    dismissNotification: function (id) {
+      var before = NOTIFS.length;
+      NOTIFS = NOTIFS.filter(function (n) { return n.id !== id; });
+      if (NOTIFS.length !== before) pushNotifications();
+      return true;
+    },
+    clearNotifications: function () { NOTIFS = []; pushNotifications(); return true; },
+    getEvents: function () { return JSON.stringify(EVENTS); },
+    openApp: function (pkg) { return true; },
     dial: function (number) { return false; },
     isPreview: function () { return false; },
     exitPreview: function () {},
